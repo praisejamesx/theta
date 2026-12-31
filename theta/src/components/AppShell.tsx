@@ -2,36 +2,32 @@ import { useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Conversation } from './Conversation';
 import { Document } from './Document';
-import { Menu, Settings } from 'lucide-react';
-import { useStoreActions } from '../core/store';
 import { ThetaLogo } from './ThetaLogo';
+import { Menu, Settings } from 'lucide-react';
+import { useUI, useStoreActions } from '../core/store';
 
 export default function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const { openSettings } = useStoreActions();
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden">
-      <header className="h-12 border-b border-line bg-white flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
+    <div className="app">
+      <header className="app-header">
+        <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
+          <ThetaLogo size={24} />
+          <span className="logo-word">theta</span>
+        </div>
+        <div className="flex items-center gap-2">
           <button
+            className="btn-icon"
             onClick={() => setSidebarOpen((o) => !o)}
-            className="p-2 hover:bg-mist rounded text-slate"
             aria-label="Toggle sidebar"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex items-center gap-2">
-            <ThetaLogo size={22} />
-            <span className="text-xs font-medium uppercase tracking-widest text-slate">
-              theta
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
           <button
+            className="btn-icon"
             onClick={openSettings}
-            className="p-2 hover:bg-mist rounded text-slate"
             title="Settings"
           >
             <Settings className="h-5 w-5" />
@@ -39,16 +35,14 @@ export default function AppShell() {
         </div>
       </header>
 
-      <div className="flex-1 flex overflow-hidden">
-        {sidebarOpen && (
-          <aside className="w-72 border-r border-line bg-white shrink-0 flex flex-col">
-            <Sidebar />
-          </aside>
-        )}
+      <div className="app-body">
+        {sidebarOpen && <aside className="sidebar"><Sidebar /></aside>}
 
-        <div className="flex-1 flex flex-col min-w-0">
-          <div className="flex-1 flex overflow-hidden">
+        <div className="main-pane">
+          <div className="conversation">
             <Conversation />
+          </div>
+          <div className="document-pane">
             <Document />
           </div>
         </div>
