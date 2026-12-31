@@ -5,14 +5,8 @@
   "build": {
     "frontendDist": "../../dist",
     "devUrl": "http://localhost:1420",
-    "devBackendCommand": "npm run dev",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
-    "useFrontendDevCommand": true
-  },
-  "package": {
-    "productName": "theta",
-    "version": "0.1.0"
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "security": {

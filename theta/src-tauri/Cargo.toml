@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-tauri = { version = "2", features = ["dialog-all", "fs-all"] }
-tauri-plugin-store = "2"
+tauri = { version = "2", features = [] }
 
 [workspace]
