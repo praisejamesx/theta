@@ -1,0 +1,260 @@
+import type {
+  Block,
+  Vector,
+  Op,
+  Chat,
+  BlockId,
+  VectorId,
+  BlockType,
+  VectorType,
+} from './types';
+
+const now = () => Date.now();
+
+export function newId(prefix: string): string {
+  return `${prefix}_${now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function newBlock(
+  text: string,
+  type: BlockType = 'paragraph',
+  id?: BlockId,
+): Block {
+  return {
+    id: id ?? newId('blk'),
+    type,
+    text,
+    vectors: [],
+    createdAt: now(),
+    updatedAt: now(),
+  };
+}
+
+export function newVector(
+  type: VectorType,
+  targetBlockId: BlockId,
+  content: string,
+  id?: VectorId,
+): Vector {
+  return {
+    id: id ?? newId('vec'),
+    type,
+    targetBlockId,
+    content,
+    createdAt: now(),
+  };
+}
+
+export function insertOp(block: Block, at?: BlockId): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'insert',
+    block,
+    at,
+  };
+}
+
+export function replaceOp(blockId: BlockId, text: string): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'replace',
+    blockId,
+    text,
+  };
+}
+
+export function deleteOp(blockId: BlockId): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'delete',
+    blockId,
+  };
+}
+
+export function moveOp(blockId: BlockId, to: BlockId): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'move',
+    blockId,
+    to,
+  };
+}
+
+export function annotateOp(blockId: BlockId, vector: Vector): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'annotate',
+    blockId,
+    vector,
+  };
+}
+
+export function setVectorOp(vector: Vector): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'setVector',
+    vector,
+  };
+}
+
+export function removeVectorOp(vectorId: VectorId): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'removeVector',
+    vectorId,
+  };
+}
+
+export function preserveOp(blockId: BlockId): Op {
+  return {
+    id: newId('op'),
+    timestamp: now(),
+    kind: 'preserve',
+    blockId,
+  };
+}
+
+export function invertOp(op: Op): Op {
+  switch (op.kind) {
+    case 'insert':
+      return deleteOp(op.block!.id);
+    case 'replace':
+      // Need original text; store it on the op when created by AI
+      return {
+        ...op,
+        id: newId('op'),
+        timestamp: now(),
+        kind: 'replace',
+        blockId: op.blockId,
+        text: op.text, // caller should fill original text
+      };
+    case 'delete':
+      return insertOp(op.block!);
+    case 'move':
+      return { ...op, id: newId('op'), timestamp: now(), kind: 'move', blockId: op.blockId, to: op.at };
+    case 'annotate':
+      return removeVectorOp(op.vector!.id);
+    case 'setVector':
+      return removeVectorOp(op.vector!.id);
+    case 'removeVector':
+      return setVectorOp(op.vector!);
+    default:
+      return op;
+  }
+}
+
+export function applyOps(chat: Chat, ops: Op[]): Chat {
+  let blocks = [...chat.blocks];
+  let vectors = [...chat.vectors];
+
+  for (const op of ops) {
+    switch (op.kind) {
+      case 'insert': {
+        const b = op.block!;
+        if (op.at) {
+          const idx = blocks.findIndex((x) => x.id === op.at);
+          const targetIdx = idx === -1 ? blocks.length : idx + 1;
+          blocks.splice(targetIdx, 0, b);
+        } else {
+          blocks.push(b);
+        }
+        break;
+      }
+      case 'replace': {
+        blocks = blocks.map((b) =>
+          b.id === op.blockId ? { ...b, text: op.text!, updatedAt: now() } : b,
+        );
+        break;
+      }
+      case 'delete': {
+        blocks = blocks.filter((b) => b.id !== op.blockId);
+        vectors = vectors.filter((v) => v.targetBlockId !== op.blockId);
+        break;
+      }
+      case 'move': {
+        const block = blocks.find((b) => b.id === op.blockId)!;
+        blocks = blocks.filter((b) => b.id !== op.blockId);
+        if (op.to) {
+          const idx = blocks.findIndex((b) => b.id === op.to);
+          const targetIdx = idx === -1 ? blocks.length : idx;
+          blocks.splice(targetIdx, 0, block);
+        } else {
+          blocks.push(block);
+        }
+        break;
+      }
+      case 'annotate': {
+        const v = op.vector!;
+        vectors.push(v);
+        blocks = blocks.map((b) =>
+          b.id === op.blockId
+            ? { ...b, vectors: [...b.vectors, v.id] }
+            : b,
+        );
+        break;
+      }
+      case 'setVector': {
+        vectors = vectors.map((v) =>
+          v.id === op.vector!.id ? op.vector! : v,
+        );
+        if (!vectors.some((v) => v.id === op.vector!.id)) {
+          vectors.push(op.vector!);
+        }
+        // link vector to block if not already
+        blocks = blocks.map((b) =>
+          b.id === op.vector!.targetBlockId && !b.vectors.includes(op.vector!.id)
+            ? { ...b, vectors: [...b.vectors, op.vector!.id] }
+            : b,
+        );
+        break;
+      }
+      case 'removeVector': {
+        vectors = vectors.filter((v) => v.id !== op.vectorId);
+        blocks = blocks.map((b) => ({
+          ...b,
+          vectors: b.vectors.filter((vid) => vid !== op.vectorId),
+        }));
+        break;
+      }
+    }
+  }
+
+  return {
+    ...chat,
+    blocks,
+    vectors,
+    ops: [...chat.ops, ...ops],
+    version: chat.version + ops.length,
+    updatedAt: now(),
+  };
+}
+
+export function getBlockById(chat: Chat, id: BlockId): Block | undefined {
+  return chat.blocks.find((b) => b.id === id);
+}
+
+export function getVectorsForBlock(chat: Chat, blockId: BlockId): Vector[] {
+  const block = getBlockById(chat, blockId);
+  if (!block) return [];
+  return chat.vectors.filter((v) => block.vectors.includes(v.id));
+}
+
+export function getVectorById(chat: Chat, id: VectorId): Vector | undefined {
+  return chat.vectors.find((v) => v.id === id);
+}
+
+export function blocksToMarkdown(chat: Chat): string {
+  return chat.blocks
+    .map((b) => {
+      const prefix = b.type === 'heading' ? '# ' : '';
+      return `${prefix}${b.text}`;
+    })
+    .join('\n\n');
+}

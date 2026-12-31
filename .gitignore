@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-tauri/
+.turbo/
+*.log
+.env
+.DS_Store
+Thumbs.db
+target/
+src-tauri/target/
+src-tauri/gen/
+.vscode/
+.idea/

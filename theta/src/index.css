@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 9.8%;
+  }
+
+  body {
+    @apply bg-mist text-ink antialiased;
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  }
+
+  #root {
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+}
+
+@layer components {
+  .block {
+    @apply p-3 mb-2 rounded border border-line text-sm leading-relaxed relative;
+  }
+  .block:hover {
+    @apply border-slate/40;
+  }
+  .block.selected {
+    @apply border-ink/60 bg-mist/50 ring-1 ring-ink;
+  }
+  .block.preserved {
+    @apply border-l-4 border-l-ink bg-mist/30;
+  }
+  .vector-chip {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] uppercase tracking-wider border border-slate/30 bg-white text-slate mb-1;
+  }
+  .vector-chip.preserve { @apply border-ink/40 text-ink bg-ink/5; }
+  .vector-chip.objection { @apply border-red-500/40 text-red-700 bg-red-50; }
+  .vector-chip.question { @apply border-amber-500/40 text-amber-700 bg-amber-50; }
+  .vector-chip.alternative { @apply border-purple-500/40 text-purple-700 bg-purple-50; }
+  .vector-chip.reference { @apply border-blue-500/40 text-blue-700 bg-blue-50; }
+  .vector-chip.thought { @apply border-slate/40 text-slate bg-white; }
+}
