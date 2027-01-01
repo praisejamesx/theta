@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useActiveChat, useUI } from '../core/store';
 import { getVectorsForBlock, blocksToMarkdown, normalizeBlockType } from '../core/ops';
-import type { Block, BlockId, BlockType, VectorType } from '../core/types';
+import type { Block, BlockId, BlockType, Vector, VectorType } from '../core/types';
 import type { LucideIcon } from 'lucide-react';
 import {
   Bold,
@@ -34,6 +34,7 @@ import {
   Table2,
 } from 'lucide-react';
 import { renderInline } from './editor/InlineText';
+import { VectorGraph } from './editor/VectorGraph';
 import { ChartBlock, ChartView, parseChart, switchChartType } from './editor/ChartView';
 import type { ChartType } from './editor/ChartView';
 import {
@@ -69,8 +70,81 @@ const VECTOR_META: { type: VectorType; label: string; icon: LucideIcon }[] = [
   { type: 'thought', label: 'thought', icon: Diamond },
 ];
 
-function vectorMeta(type: VectorType) {
-  return VECTOR_META.find((v) => v.type === type) ?? VECTOR_META[5];
+/** Split text into sentences, keeping the trailing punctuation attached. */
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Indices of loved sentences, taken from preserve vectors whose excerpt is `idx|text`. */
+function lovedIndices(vectors: Vector[]): Set<number> {
+  const loved = new Set<number>();
+  for (const v of vectors) {
+    if (v.type !== 'preserve' || !v.excerpt) continue;
+    const m = /^(\d+)\|/.exec(v.excerpt);
+    if (m) loved.add(Number(m[1]));
+  }
+  return loved;
+}
+
+function renderParagraphText(
+  text: string,
+  block: Block,
+  vectors: Vector[],
+  attachVector: (type: VectorType, targetBlockId: BlockId, content: string, source?: { kind: 'url' | 'file'; value: string; title?: string }, excerpt?: string) => void,
+  removeVector: (vectorId: string) => void,
+): React.ReactNode[] {
+  const loved = lovedIndices(vectors);
+
+  const toggleLove = (idx: number, sentence: string) => {
+    const existing = vectors.find(
+      (v) => v.type === 'preserve' && v.excerpt === `${idx}|${sentence}`,
+    );
+    if (existing) {
+      removeVector(existing.id);
+    } else {
+      attachVector('preserve', block.id, sentence, undefined, `${idx}|${sentence}`);
+    }
+  };
+
+  const nodes: React.ReactNode[] = [];
+  let sentenceIdx = 0;
+  for (const part of text.split(/(\[[^\]]*\](?!\())/)) {
+    if (!part) continue;
+    if (part.startsWith('[') && part.endsWith(']') && part.length > 2) {
+      nodes.push(
+        <span
+          key={`gap-${sentenceIdx}`}
+          className="gap"
+          title="gap — click to fill"
+          onClick={() => {
+            attachVector('question', block.id, `fill gap: ${part.slice(1, -1)}`);
+          }}
+        >
+          {part.slice(1, -1)}
+        </span>,
+      );
+      continue;
+    }
+    for (const sentence of splitSentences(part)) {
+      const isLoved = loved.has(sentenceIdx);
+      nodes.push(
+        <span
+          key={`s-${sentenceIdx}`}
+          className={`sentence ${isLoved ? 'sentence--loved' : ''}`}
+          onClick={() => toggleLove(sentenceIdx, sentence)}
+          title={isLoved ? 'loved — click to unhighlight' : 'sentence — click to love/highlight'}
+        >
+          {renderInline(sentence)}
+        </span>,
+      );
+      sentenceIdx += 1;
+    }
+    nodes.push(' ');
+  }
+  return nodes;
 }
 
 type InsertKind =
@@ -805,7 +879,6 @@ export function Document() {
     e: React.MouseEvent<HTMLDivElement>,
     block: Block,
   ) => {
-    if (editingId === block.id) return;
     const target = e.target as HTMLElement;
     if (target.closest('[data-no-sel]')) return;
     const selection = window.getSelection();
@@ -817,6 +890,12 @@ export function Document() {
     const x = clamp(rect.left + rect.width / 2, 190, window.innerWidth - 190);
     const y = Math.max(rect.top, 64);
     const y2 = rect.bottom;
+    selectBlock(block.id);
+    if (editingId === block.id) {
+      setSel({ blockId: block.id, excerpt: text, x, y, y2, inEdit: true });
+      setVectorDraft(null);
+      return;
+    }
     setSel({ blockId: block.id, excerpt: text, x, y, y2, inEdit: false });
     setVectorDraft(null);
   };
@@ -905,6 +984,7 @@ export function Document() {
 
   const renderBlockView = (block: Block, type: BlockType, num?: number) => {
     const text = block.text ?? '';
+    const blockVectors = getVectorsForBlock(chat, block.id);
     switch (type) {
       case 'h1':
         return <h1 className="blk blk-h1">{renderInline(text)}</h1>;
@@ -953,7 +1033,11 @@ export function Document() {
       case 'table':
         return <TableView text={text} />;
       default:
-        return <p className="blk blk-p">{renderInline(text)}</p>;
+        return (
+          <p className="blk blk-p" style={{ display: 'inline-block', width: '100%' }}>
+            {renderParagraphText(text, block, blockVectors, attachVector, removeVector)}
+          </p>
+        );
     }
   };
 
@@ -1240,49 +1324,18 @@ export function Document() {
                   </div>
                 )}
 
-                {vectors.length > 0 && (
-                  <div className="vector-row" data-no-sel>
-                    {vectors.map((v) => {
-                      const meta = vectorMeta(v.type);
-                      const Icon = meta.icon;
-                      const summary = v.content || v.excerpt || '';
-                      return (
-                        <span
-                          key={v.id}
-                          className={`vector-chip ${v.type}`}
-                          title={[v.type, v.content, v.excerpt ? `“${v.excerpt}”` : '']
-                            .filter(Boolean)
-                            .join(' · ')}
-                        >
-                          <Icon size={11} strokeWidth={1.9} />
-                          <span className="vector-chip-type">{meta.label}</span>
-                          {summary && <span className="vector-chip-content">{summary}</span>}
-                          {v.source?.kind === 'url' && (
-                            <a
-                              className="vector-chip-link"
-                              href={v.source.value}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Open source"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Link2 size={11} strokeWidth={1.9} />
-                            </a>
-                          )}
-                          <button
-                            className="vector-chip-x"
-                            title="Remove vector"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeVector(v.id);
-                            }}
-                          >
-                            <X size={10} strokeWidth={2} />
-                          </button>
-                        </span>
-                      );
-                    })}
-                  </div>
+                {isSelected && vectors.length > 0 && (
+                  <VectorGraph
+                    vectors={vectors}
+                    cx={130}
+                    cy={100}
+                    onRemove={(vectorId) => removeVector(vectorId)}
+                    onNodeClick={(v) => {
+                      if (v.targetBlockId && v.targetBlockId !== block.id) {
+                        selectBlock(v.targetBlockId);
+                      }
+                    }}
+                  />
                 )}
               </div>
             );

@@ -1243,6 +1243,113 @@ button {
   background: rgba(20, 20, 18, 0.1);
 }
 
+/* --- vector graph — arc reactor radial HUD --- */
+
+.vector-graph {
+  position: absolute;
+  top: -6px;
+  right: -272px;
+  width: 260px;
+  height: 200px;
+  pointer-events: auto;
+  z-index: 5;
+  margin-top: 10px;
+}
+.vector-graph-svg {
+  overflow: visible;
+}
+.vg-line {
+  transition: stroke 0.15s ease, stroke-width 0.15s ease, opacity 0.15s ease;
+}
+.vg-vector:hover .vg-line {
+  stroke-width: 1.6;
+  opacity: 0.9;
+}
+.vg-label {
+  user-select: none;
+}
+.vg-vector:hover .vg-label {
+  fill: #141413;
+  font-weight: 600;
+  opacity: 0.95;
+}
+.vg-node {
+  transition: r 0.12s ease, fill 0.12s ease, stroke 0.12s ease, stroke-width 0.12s ease;
+}
+.vg-vector:hover .vg-node {
+  r: 11;
+  stroke-width: 1.8;
+}
+.vg-remove {
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+.vg-vector:hover .vg-remove {
+  opacity: 0.9;
+}
+.vg-remove:hover {
+  color: #fff;
+  background: rgba(20, 20, 18, 0.15);
+}
+.vg-node-add {
+  transition: r 0.12s ease, fill 0.12s ease, stroke 0.12s ease;
+}
+.vg-node-add:hover {
+  r: 12;
+  fill: #141413;
+  stroke: #141413;
+}
+
+/* --- sentences & gaps --- */
+
+.sentence {
+  display: inline;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sentence:hover {
+  background: rgba(20, 20, 18, 0.06);
+}
+.sentence--loved {
+  background: #fff7e6;
+  color: #141413;
+  font-weight: 600;
+  box-shadow: inset -2px 0 0 #c0453d;
+}
+.sentence--loved:hover {
+  background: #fff3cc;
+}
+.gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--line-strong);
+  background: #fbfaf8;
+  color: #86837a;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  margin: 0 2px;
+}
+.gap:hover {
+  border-color: #141413;
+  color: #141413;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(20, 20, 18, 0.08);
+}
+.gap::before {
+  content: '□';
+  font-size: 10px;
+  line-height: 1;
+  color: #b6b3aa;
+}
+.gap:hover::before {
+  color: #141413;
+}
+
 /* --- floating selection toolbar --- */
 
 .sel-toolbar {
