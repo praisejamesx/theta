@@ -11,44 +11,32 @@ export function ThetaLogo(props: SVGProps<SVGSVGElement> & { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       {...rest}
     >
-      {/* Handwritten bowl - variable width, imperfect calligraphic stroke */}
+      {/* Cursive theta bowl - organic, slightly irregular oval */}
       <path
         d="M 11 8
-           C 14 6, 19 5, 23 7
-           C 26 9, 28 13, 29 17
-           C 30 21, 28 25, 24 28
-           C 20 30, 15 30, 11 28
-           C 7 26, 5 22, 4 18
-           C 3 14, 5 10, 8 8
-           C 10 7, 11 8, 11 8 Z"
+           C 15 6, 21 5, 25 8
+           C 28 11, 29 16, 27 20
+           C 25 23, 21 25, 17 26
+           C 13 27, 9 26, 6 23
+           C 3 20, 2 15, 4 12
+           C 6 9, 8 8, 11 8 Z"
         stroke="currentColor"
-        strokeWidth="2.4"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
         opacity="1"
       />
-      {/* Handwritten cross stroke - sweeping calligraphic curve, tapered */}
+      {/* Cursive cross stroke - single sweeping line that enters and exits the bowl organically */}
       <path
-        d="M 7 16
-           C 10 14, 14 18, 17 16
-           C 20 14, 24 18, 27 16"
+        d="M 5 13
+           C 8 11, 12 14, 16 13
+           C 20 12, 24 15, 27 13"
         stroke="currentColor"
-        strokeWidth="2.8"
+        strokeWidth="2.2"
         strokeLinecap="round"
         fill="none"
         opacity="1"
-      />
-      {/* Inner swirl - calligraphic flourish */}
-      <path
-        d="M 12 16
-           Q 14 15, 16 16
-           Q 18 17, 17 16"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-        fill="none"
-        opacity="0.45"
       />
     </svg>
   );
