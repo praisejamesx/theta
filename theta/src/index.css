@@ -38,25 +38,60 @@
 
   .mono { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
 
+  /* ==================== MATH-GEOMETRY MOODBOARD ==================== */
+  /* Euclidean circles, Archimedean spirals, Riemannian curvature, Ptolemaic epicycles */
   .moodboard {
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: -1;
-    opacity: 0.3;
+    opacity: 0.35;
   }
+
+  /* Euclidean: perfect circles */
   .moodboard-circle {
+    position: absolute;
+    border: 1px solid #f5f5f5;
+    border-radius: 50%;
+    opacity: 0.05;
+  }
+  .moodboard-circle.euclid-1 { top: 5%; left: 5%; width: 200px; height: 200px; opacity: 0.04; }
+  .moodboard-circle.euclid-2 { bottom: 10%; right: 5%; width: 280px; height: 280px; opacity: 0.03; }
+  .moodboard-circle.euclid-3 { top: 40%; right: 15%; width: 140px; height: 140px; opacity: 0.06; }
+
+  /* Archimedean spiral approximations (CSS can't do true spirals, use rotated arcs) */
+  .moodboard-arc {
     position: absolute;
     border: 1px solid #f5f5f5;
     border-radius: 50%;
     opacity: 0.04;
   }
-  .moodboard-arc {
+  .moodboard-arc.arch-1 { top: 20%; left: 10%; width: 320px; height: 320px; border-top: none; border-left: none; opacity: 0.05; }
+  .moodboard-arc.arch-2 { bottom: 5%; right: 15%; width: 240px; height: 240px; border-top: none; border-right: none; opacity: 0.03; }
+
+  /* Riemannian: curved latitude lines */
+  .moodboard-riemann {
     position: absolute;
     border: 1px solid #f5f5f5;
     border-radius: 50%;
     opacity: 0.03;
   }
+
+  /* Ptolemaic epicycles - small circles on larger circles */
+  .moodboard-epicycle {
+    position: absolute;
+    border: 1px solid #f5f5f5;
+    border-radius: 50%;
+    opacity: 0.02;
+  }
+
+  /* Ptolemaic lines - radiating spokes */
+  .moodboard-spoke {
+    position: absolute;
+    border-top: 1px solid rgba(245, 245, 245, 0.03);
+    opacity: 0.4;
+  }
+
   .moodboard-line {
     position: absolute;
     border-top: 1px solid rgba(245, 245, 245, 0.04);
@@ -90,8 +125,9 @@
     position: relative;
   }
 
+  /* Header */
   .app-header {
-    height: 42px;
+    height: 46px;
     border-bottom: 1px solid var(--hairline);
     background: var(--bg);
     display: flex;
@@ -146,9 +182,9 @@
     border-color: #333;
   }
 
-  /* Sidebar - narrower */
+  /* Sidebar - narrow */
   .sidebar {
-    width: 220px;
+    width: 200px;
     border-right: 1px solid var(--hairline);
     background: var(--panel);
     display: flex;
