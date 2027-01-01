@@ -18,6 +18,16 @@ function providerProxy(): Plugin {
   const middleware = (req: any, res: any, next: () => void) => {
     if (!req.url || !req.url.startsWith(PREFIX)) return next();
 
+    // Only theta's own fetch helper may use the proxy (blocks cross-site abuse:
+    // other origins cannot attach this custom header without a CORS preflight,
+    // which this server never grants).
+    if (req.headers['x-theta-proxy'] !== '1') {
+      res.statusCode = 403;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ error: { message: 'proxy: forbidden' } }));
+      return;
+    }
+
     const target = new URL(req.url, 'http://localhost').searchParams.get('url');
     if (!target) {
       res.statusCode = 400;
@@ -42,73 +52,130 @@ function providerProxy(): Plugin {
       return;
     }
 
-    const headers: Record<string, any> = { ...req.headers };
-    delete headers.host;
-    delete headers.origin;
-    delete headers.referer;
-    delete headers.connection;
-    delete headers['accept-encoding'];
-    delete headers['content-length'];
-    headers.host = t.host;
+    // Buffer the request body (provider payloads are JSON) so we can send an
+    // explicit Content-Length instead of a chunked upload — some provider
+    // edges reset chunked POSTs.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooBig = false;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > 32 * 1024 * 1024) {
+        tooBig = true;
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('error', () => {
+      /* client went away */
+    });
+    req.on('end', () => {
+      if (tooBig) {
+        res.statusCode = 413;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ error: { message: 'proxy: request too large' } }));
+        return;
+      }
+      forward(Buffer.concat(chunks), 0);
+    });
 
     const lib = t.protocol === 'https:' ? https : http;
-    const up = lib.request(
-      t,
-      { method: req.method, headers },
-      (upRes: http.IncomingMessage) => {
-        res.statusCode = upRes.statusCode ?? 502;
-        for (const [k, v] of Object.entries(upRes.headers)) {
-          if (v === undefined) continue;
-          const lk = k.toLowerCase();
-          if (
-            lk === 'transfer-encoding' ||
-            lk === 'connection' ||
-            lk === 'keep-alive' ||
-            lk === 'content-length' ||
-            lk === 'content-encoding'
-          ) {
-            continue;
+
+    function forward(body: Buffer, attempt: number): void {
+      const headers: Record<string, any> = { ...req.headers };
+      delete headers.host;
+      delete headers.origin;
+      delete headers.referer;
+      delete headers.connection;
+      delete headers['transfer-encoding'];
+      delete headers['content-length'];
+      delete headers['accept-encoding'];
+      delete headers['x-theta-proxy'];
+      headers.host = t.host;
+      headers['accept-encoding'] = 'identity';
+      headers.connection = 'close';
+      if (body.length > 0 || (req.method !== 'GET' && req.method !== 'HEAD')) {
+        headers['content-length'] = String(body.length);
+      }
+
+      let settled = false;
+      // agent:false → a fresh one-shot connection, never a stale kept-alive socket
+      const up = lib.request(
+        t,
+        { method: req.method, headers, agent: false },
+        (upRes: http.IncomingMessage) => {
+          settled = true;
+          res.statusCode = upRes.statusCode ?? 502;
+          for (const [k, v] of Object.entries(upRes.headers)) {
+            if (v === undefined) continue;
+            const lk = k.toLowerCase();
+            if (lk === 'transfer-encoding' || lk === 'connection' || lk === 'keep-alive') {
+              continue;
+            }
+            try {
+              res.setHeader(k, v as any);
+            } catch {
+              /* skip invalid header */
+            }
           }
-          try {
-            res.setHeader(k, v as any);
-          } catch {
-            /* skip invalid header */
-          }
-        }
-        res.setHeader('x-theta-proxy', '1');
-        res.setHeader('cache-control', 'no-cache');
-        if (typeof res.flushHeaders === 'function') res.flushHeaders();
-        upRes.pipe(res);
-        upRes.on('error', () => {
+          res.setHeader('x-theta-proxy', '1');
+          res.setHeader('cache-control', 'no-cache');
+          if (typeof res.flushHeaders === 'function') res.flushHeaders();
+          upRes.pipe(res);
+          upRes.on('error', () => {
+            try {
+              res.destroy();
+            } catch {
+              /* ignore */
+            }
+          });
+        },
+      );
+
+      up.on('error', (err: any) => {
+        if (settled) {
           try {
             res.destroy();
           } catch {
             /* ignore */
           }
-        });
-      },
-    );
-
-    up.on('error', (err: Error) => {
-      if (!res.headersSent) {
-        res.statusCode = 502;
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ error: { message: `proxy: ${err.message}` } }));
-      } else {
-        try {
-          res.destroy();
-        } catch {
-          /* ignore */
+          return;
         }
-      }
-    });
+        const code = String(err?.code ?? '');
+        const retriable =
+          attempt === 0 &&
+          ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN'].includes(code);
+        if (retriable && !res.headersSent) {
+          try {
+            up.destroy();
+          } catch {
+            /* ignore */
+          }
+          setTimeout(() => forward(body, attempt + 1), 120);
+          return;
+        }
+        if (!res.headersSent) {
+          res.statusCode = 502;
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ error: { message: `proxy: ${err?.message ?? err}` } }));
+        } else {
+          try {
+            res.destroy();
+          } catch {
+            /* ignore */
+          }
+        }
+      });
 
-    req.on('aborted', () => up.destroy());
-    res.on('close', () => {
-      if (!res.writableEnded) up.destroy();
-    });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          settled = true;
+          up.destroy();
+        }
+      });
 
-    req.pipe(up);
+      up.end(body);
+    }
   };
 
   return {

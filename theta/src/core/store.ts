@@ -27,6 +27,22 @@ import {
 } from './ops';
 import { saveChat, loadChat, listChats, deleteChat as deleteChatPersisted } from './persistence';
 import type { ProviderConfig } from './providers';
+import { loadSecrets, saveSecrets } from './vault';
+
+/** Serialise vault writes so the last key state always wins. */
+let secretsQueue: Promise<void> = Promise.resolve();
+function queueSaveSecrets(keys: Record<string, string>): void {
+  secretsQueue = secretsQueue.then(() => saveSecrets(keys)).catch(() => {});
+}
+
+function collectKeys(providers: Record<string, ProviderConfig>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, cfg] of Object.entries(providers)) {
+    const k = (cfg?.apiKey ?? '').trim();
+    if (k) out[id] = k;
+  }
+  return out;
+}
 
 const EMPTY_MESSAGES: Message[] = [];
 
@@ -90,6 +106,7 @@ export interface AppState {
   closeSettings: () => void;
   setProvider: (provider: string) => void;
   setProviderConfig: (providerId: string, patch: Partial<ProviderConfig>) => void;
+  hydrateSecrets: () => Promise<void>;
 
   // persistence
   save: () => Promise<void>;
@@ -109,6 +126,7 @@ export const useStore = create<AppState>()(
         settingsOpen: false,
         provider: 'anthropic',
         providers: {},
+        legacyKeys: {},
       },
 
       createChat: (title = 'untitled') => {
@@ -377,15 +395,43 @@ export const useStore = create<AppState>()(
       },
 
       setProviderConfig: (providerId, patch) => {
-        set((state) => ({
-          ui: {
-            ...state.ui,
-            providers: {
-              ...state.ui.providers,
-              [providerId]: { ...state.ui.providers[providerId], ...patch },
-            },
-          },
-        }));
+        let nextProviders: Record<string, ProviderConfig> = {};
+        set((state) => {
+          nextProviders = {
+            ...state.ui.providers,
+            [providerId]: { ...state.ui.providers[providerId], ...patch },
+          };
+          return { ui: { ...state.ui, providers: nextProviders } };
+        });
+        if ('apiKey' in patch) {
+          queueSaveSecrets(collectKeys(nextProviders));
+        }
+      },
+
+      hydrateSecrets: async () => {
+        let stored: Record<string, string> = {};
+        try {
+          stored = await loadSecrets();
+        } catch {
+          stored = {};
+        }
+        const legacy = get().ui.legacyKeys ?? {};
+        const merged: Record<string, string> = { ...stored };
+        let dirty = Object.keys(legacy).length > 0;
+        for (const [id, k] of Object.entries(legacy)) {
+          if (k && merged[id] !== k) merged[id] = k;
+        }
+        if (dirty) {
+          queueSaveSecrets(merged);
+        }
+        set((s) => {
+          const providers = { ...s.ui.providers };
+          for (const [id, k] of Object.entries(merged)) {
+            const cur = providers[id];
+            if (!cur?.apiKey) providers[id] = { ...cur, apiKey: k };
+          }
+          return { ui: { ...s.ui, providers, legacyKeys: {} } };
+        });
       },
 
       save: async () => {
@@ -444,34 +490,55 @@ export const useStore = create<AppState>()(
     {
       name: 'theta-storage',
       storage: createJSONStorage(() => localStorage),
-      version: 1,
+      version: 2,
       migrate: (persisted: any) => {
         const p = persisted ?? {};
         const legacy = p.ui ?? {};
         const providers: Record<string, ProviderConfig> =
           legacy.providers && typeof legacy.providers === 'object' ? { ...legacy.providers } : {};
-        if (!legacy.providers && legacy.apiKey && (legacy.provider === 'openai' || legacy.provider === 'anthropic')) {
-          providers[legacy.provider] = { apiKey: legacy.apiKey };
+        const legacyKeys: Record<string, string> = {};
+        for (const [id, cfg] of Object.entries(providers)) {
+          if (cfg && typeof cfg === 'object' && typeof (cfg as any).apiKey === 'string') {
+            const k = (cfg as any).apiKey as string;
+            if (k) legacyKeys[id] = k;
+            delete (cfg as any).apiKey;
+          }
+        }
+        if (
+          !legacy.providers &&
+          legacy.apiKey &&
+          (legacy.provider === 'openai' || legacy.provider === 'anthropic')
+        ) {
+          legacyKeys[legacy.provider] = legacy.apiKey;
         }
         const active =
           typeof legacy.provider === 'string' && legacy.provider !== 'mock'
             ? legacy.provider
             : 'anthropic';
-        return { ...p, ui: { provider: active, providers } };
+        // chats are no longer mirrored to localStorage — they live encrypted in IndexedDB
+        const { chats: _chats, ...rest } = p;
+        return { ...rest, ui: { provider: active, providers, legacyKeys } };
       },
-      partialize: (state) => ({
-        chats: state.chats,
-        activeChatId: state.activeChatId,
-        ui: {
-          provider: state.ui.provider,
-          providers: state.ui.providers,
-        },
-      }),
+      partialize: (state) => {
+        const providers: Record<string, ProviderConfig> = {};
+        for (const [id, cfg] of Object.entries(state.ui.providers)) {
+          const { apiKey: _key, ...clean } = cfg ?? {};
+          providers[id] = clean;
+        }
+        return {
+          activeChatId: state.activeChatId,
+          ui: {
+            provider: state.ui.provider,
+            providers,
+          },
+        };
+      },
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState> & { ui?: Partial<UIState> };
         return {
           ...current,
           ...p,
+          chats: current.chats,
           ui: { ...current.ui, ...(p.ui ?? {}) },
         };
       },
@@ -516,6 +583,7 @@ export const useStoreActions = () =>
     closeSettings: state.closeSettings,
     setProvider: state.setProvider,
     setProviderConfig: state.setProviderConfig,
+    hydrateSecrets: state.hydrateSecrets,
     save: state.save,
     load: state.load,
   }));

@@ -99,6 +99,8 @@ export interface UIState {
   settingsOpen: boolean;
   /** active provider id from the catalog in providers.ts */
   provider: string;
-  /** per-provider configuration (api key, base url, model), stored locally */
+  /** per-provider configuration (api key, base url, model); keys live in memory + the encrypted vault only */
   providers: Record<string, ProviderConfig>;
+  /** transient: plaintext keys from pre-vault storage waiting to be sealed */
+  legacyKeys?: Record<string, string>;
 }

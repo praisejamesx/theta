@@ -18,7 +18,7 @@ import {
 } from './core/providers';
 
 export default function App() {
-  const { load, closeSettings } = useStoreActions();
+  const { load, closeSettings, hydrateSecrets } = useStoreActions();
   const { settingsOpen } = useUI();
 
   useEffect(() => {
@@ -27,8 +27,9 @@ export default function App() {
     if (!s.activeChatId || s.chats.length === 0) {
       s.createChat();
     }
+    void hydrateSecrets();
     void load();
-  }, [load]);
+  }, [load, hydrateSecrets]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -255,7 +256,7 @@ function SettingsOverlay() {
           <div>
             <h2 className="settings-title">settings</h2>
             <p className="settings-sub">
-              bring your own key or endpoint — saved on this device only and sent nowhere except
+              bring your own key or endpoint — encrypted on this device and sent nowhere except
               the provider you choose.
             </p>
           </div>
@@ -378,8 +379,8 @@ function SettingsOverlay() {
             <div className="settings-foot">
               <span className={`settings-state ${ready.ready ? 'ok' : ''}`}>
                 {ready.ready
-                  ? 'ready — saved automatically on this device'
-                  : 'saved automatically on this device'}
+                  ? 'ready — encrypted & saved on this device'
+                  : 'encrypted & saved automatically on this device'}
               </span>
               <button className="mini-btn primary" onClick={closeSettings}>
                 done

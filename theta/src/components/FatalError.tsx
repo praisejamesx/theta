@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { clear as clearIdb } from 'idb-keyval';
+import { clearVault } from '../core/vault';
 
 /**
  * Last-resort recovery UI. theta should never show a blank page — if anything
@@ -12,6 +13,11 @@ export async function resetLocalData(): Promise<void> {
     await clearIdb();
   } catch {
     /* idb unavailable — ignore */
+  }
+  try {
+    await clearVault();
+  } catch {
+    /* vault unavailable — ignore */
   }
   try {
     localStorage.removeItem('theta-storage');

@@ -274,8 +274,14 @@ export function providerReadiness(id: string | undefined, cfg: ProviderConfig | 
 export function providerFetch(url: string, init: RequestInit = {}): Promise<Response> {
   let target = url;
   const dev = typeof window !== 'undefined' && !!(import.meta as any).env?.DEV;
-  if (dev) target = `/__theta/proxy?url=${encodeURIComponent(url)}`;
-  return fetch(target, init).catch((err) => {
+  let options: RequestInit = init;
+  if (dev) {
+    target = `/__theta/proxy?url=${encodeURIComponent(url)}`;
+    const headers = new Headers(init.headers ?? undefined);
+    headers.set('x-theta-proxy', '1');
+    options = { ...init, headers };
+  }
+  return fetch(target, options).catch((err) => {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`could not reach endpoint — ${msg}`);

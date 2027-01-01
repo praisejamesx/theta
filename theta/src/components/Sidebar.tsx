@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useChats, useActiveChat, useStoreActions } from '../core/store';
 import type { Chat } from '../core/types';
-import { Search, Plus, X } from 'lucide-react';
+import { Search, Plus, X, Lock } from 'lucide-react';
 
 function timeAgo(ts: number): string {
   const diff = Math.max(0, Date.now() - ts);
@@ -83,11 +83,17 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-foot">
-        <span>
-          <span className="status-dot" />
-          saved locally
+        <span
+          className="sidebar-secure"
+          title="documents and API keys are encrypted on this device (AES-256-GCM). Keys are sent only to the provider you choose — no accounts, no telemetry."
+        >
+          <Lock size={9} strokeWidth={2.2} />
+          encrypted on this device
         </span>
-        <span>v0.1</span>
+        <span className="sidebar-saved">
+          <span className="status-dot" />
+          saved
+        </span>
       </div>
     </div>
   );
