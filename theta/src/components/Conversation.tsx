@@ -64,8 +64,7 @@ export function Conversation() {
       <div className="conversation-scroll">
         {messages.length === 0 && (
           <div className="conversation-empty">
-            Start a conversation. Select a passage in the document on the right
-            and attach a vector to direct how I work with it.
+            Select a passage and attach a vector to begin.
           </div>
         )}
         {messages.map((m) => (
@@ -74,7 +73,7 @@ export function Conversation() {
             className={`message ${m.role === 'user' ? 'message.user' : 'message.ai'}`}
           >
             <div className="message-meta">
-              {m.role === 'user' ? 'USER' : 'THETA'} &nbsp;·&nbsp; {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {m.role === 'user' ? 'user' : 'theta'} &nbsp;·&nbsp; {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </div>
             <div className="message-content">{m.content}</div>
             {m.role === 'assistant' && m.ops && m.ops.length > 0 && (

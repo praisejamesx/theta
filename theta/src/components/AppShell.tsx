@@ -11,7 +11,28 @@ export default function AppShell() {
   const { openSettings } = useStoreActions();
 
   return (
-    <div className="app tech-grid">
+    <div className="app hud-bg">
+      <div className="moodboard">
+        <div className="moodboard-circle" style={{
+          top: '10%', left: '10%', width: '300px', height: '300px',
+        }} />
+        <div className="moodboard-circle" style={{
+          bottom: '15%', right: '10%', width: '400px', height: '400px',
+        }} />
+        <div className="moodboard-arc" style={{
+          top: '40%', left: '5%', width: '500px', height: '500px',
+          borderTop: 'none', borderLeft: 'none',
+        }} />
+        <div className="moodboard-line" style={{
+          top: '20%', left: '0', width: '100vw',
+        }} />
+        <div className="moodboard-line" style={{
+          top: '60%', left: '0', width: '100vw',
+        }} />
+        <div className="moodboard-line" style={{
+          top: '30%', left: '-50vw', width: '200vw', transform: 'rotate(15deg)',
+        }} />
+      </div>
       <header className="app-header">
         <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
           <ThetaLogo size={26} />
