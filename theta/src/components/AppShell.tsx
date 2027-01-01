@@ -189,7 +189,7 @@ export default function AppShell() {
         </aside>
       </div>
 
-      {cockpitOpen && <CockpitPanel />}
+      {cockpitOpen && <CockpitPanel isOpen={cockpitOpen} />}
     </div>
   );
 }

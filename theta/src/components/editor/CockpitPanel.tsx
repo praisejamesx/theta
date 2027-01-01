@@ -2,16 +2,17 @@ import { useCallback, useState } from 'react';
 import { Play, SkipBack, SkipForward, X } from 'lucide-react';
 import { VectorSteeringDial } from './VectorSteeringDial';
 import { useStoreActions, useUI } from '../../core/store';
+import type { VectorType } from '../../core/types';
 
-export function CockpitPanel() {
+export function CockpitPanel({ isOpen }: { isOpen: boolean }) {
   const { steeringWeights, lockedSpans, generationPosition } = useUI();
   const actions = useStoreActions();
   const { setGenerationPosition: setPos, toggleCockpit: toggle } = actions;
   const [isGenerating, setIsGenerating] = useState(false);
 
   const dominant = Object.entries(steeringWeights).reduce(
-    (best, [type, w]) => (w > best.w ? { type: type as any, w } : best),
-    { type: '' as any, w: 0 },
+    (best, [type, w]) => (w > best.w ? { type: type as VectorType, w } : best),
+    { type: '' as VectorType, w: 0 },
   );
 
   const handleRegenerate = useCallback(() => {
@@ -21,7 +22,7 @@ export function CockpitPanel() {
   }, [generationPosition, setPos]);
 
   return (
-    <div className={`cockpit-panel ${steeringWeights ? '' : ''}`}>
+    <div className={`cockpit-panel ${isOpen ? 'is-open' : ''}`}>
       <div className="cockpit-inner">
         {/* left: steering dial */}
         <div className="cockpit-section cockpit-steering">
@@ -29,7 +30,8 @@ export function CockpitPanel() {
           <VectorSteeringDial />
           {dominant.w > 0.05 && (
             <div className="cockpit-steering-note">
-              steering toward <span className="cockpit-steering-type">{dominant.type}</span> at{' '}
+              steering toward{' '}
+              <span className="cockpit-steering-type">{dominant.type}</span> at{' '}
               <span className="cockpit-steering-strength">{Math.round(dominant.w * 100)}%</span>
             </div>
           )}
@@ -65,7 +67,11 @@ export function CockpitPanel() {
             />
           </div>
           <div className="scrubber-hint">
-            {generationPosition === 0 ? 'start of draft' : generationPosition === 1 ? 'end of draft' : `position ${Math.round(generationPosition * 100)}%`}
+            {generationPosition === 0
+              ? 'start of draft'
+              : generationPosition === 1
+                ? 'end of draft'
+                : `position ${Math.round(generationPosition * 100)}%`}
           </div>
           <div className="scrubber-actions">
             <button
