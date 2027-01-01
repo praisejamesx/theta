@@ -37,6 +37,11 @@ const BLOCK_TYPES: BlockType[] = [
   'bullet',
   'numbered',
   'divider',
+  'math',
+  'chart',
+  'image',
+  'embed',
+  'table',
 ];
 const VECTOR_TYPES: VectorType[] = [
   'thought',
@@ -69,7 +74,7 @@ function systemPrompt(chat: Chat): string {
   return `You are theta, a writing and thinking partner inside a structured document. You speak plainly and concisely. You edit the document only through the theta-ops protocol below.
 
 DOCUMENT MODEL
-- The document is a list of blocks: id, type, text. Types: paragraph, h1, h2, h3, quote, code, bullet, numbered, divider.
+- The document is a list of blocks: id, type, text. Types: paragraph, h1, h2, h3, quote, code, bullet, numbered, divider, math (LaTeX in text), chart (chart spec JSON or CSV in text), image (JSON {src,alt,caption}), embed (url), table (markdown table). Inline markdown and $LaTeX$ are supported inside paragraphs.
 - Vectors are notes attached to blocks: thought, objection, question, alternative, reference, preserve.
 
 PRINCIPLES

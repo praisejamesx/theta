@@ -14,7 +14,12 @@ export type BlockType =
   | 'code'
   | 'bullet'
   | 'numbered'
-  | 'divider';
+  | 'divider'
+  | 'math'
+  | 'chart'
+  | 'image'
+  | 'embed'
+  | 'table';
 
 export interface Block {
   id: BlockId;
@@ -65,6 +70,11 @@ export interface Op {
   blockId?: BlockId;
   text?: string;
   blockType?: BlockType;
+  /** previous content of a replaced block, used to undo accurately */
+  prevText?: string;
+  prevType?: BlockType;
+  /** ops created by one user action (e.g. a markdown paste) share a batch */
+  batch?: string;
   at?: BlockId;
   to?: BlockId;
   vector?: Vector;

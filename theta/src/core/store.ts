@@ -23,6 +23,7 @@ import {
   removeVectorOp,
   applyOps,
   invertOp,
+  normalizeBlockType,
   newId,
 } from './ops';
 import { saveChat, loadChat, listChats, deleteChat as deleteChatPersisted } from './persistence';
@@ -73,6 +74,11 @@ export interface AppState {
 
   // blocks
   insertBlock: (text: string, type?: BlockType, at?: BlockId) => Block;
+  insertBlocks: (drafts: { text: string; type?: BlockType }[], at?: BlockId | null) => Block[];
+  replaceBlockWith: (
+    blockId: BlockId,
+    drafts: { text: string; type?: BlockType }[],
+  ) => Block[];
   replaceBlock: (blockId: BlockId, text: string, blockType?: BlockType) => void;
   convertBlock: (blockId: BlockId, type: BlockType, text?: string) => void;
   deleteBlock: (blockId: BlockId) => void;
@@ -206,10 +212,16 @@ export const useStore = create<AppState>()(
         if (!activeChatId) return;
         const chat = chats.find((c) => c.id === activeChatId);
         if (!chat) return;
-        const lastOps = chat.ops.slice(-1);
-        if (lastOps.length === 0) return;
-        const inverted = lastOps.map((op) => invertOp(op));
-        const next = applyOps(chat, inverted);
+        const last = chat.ops[chat.ops.length - 1];
+        if (!last) return;
+        const toUndo = last.batch
+          ? chat.ops.filter((op) => op.batch === last.batch)
+          : [last];
+        const inverted = [...toUndo].reverse().map((op) => invertOp(op));
+        let next = applyOps(chat, inverted);
+        // drop the undone ops (and their inverses) so repeated undo walks back further
+        const keep = chat.ops.length - toUndo.length;
+        next = { ...next, ops: chat.ops.slice(0, keep) };
         set({
           chats: chats.map((c) => (c.id === activeChatId ? next : c)),
         });
@@ -222,15 +234,70 @@ export const useStore = create<AppState>()(
         return block;
       },
 
+      insertBlocks: (drafts, at) => {
+        if (!drafts.length) return [];
+        const blocks = drafts.map((d) =>
+          newBlock(d.text ?? '', normalizeBlockType(d.type ?? 'paragraph')),
+        );
+        const ops: Op[] = [];
+        let prev: BlockId | undefined = at ?? undefined;
+        for (const b of blocks) {
+          ops.push(insertOp(b, prev));
+          prev = b.id;
+        }
+        if (ops.length > 1) {
+          const batch = newId('batch');
+          for (const op of ops) op.batch = batch;
+        }
+        get().applyOps(ops);
+        return blocks;
+      },
+
+      replaceBlockWith: (blockId, drafts) => {
+        const chat = activeChatOf(get());
+        const existing = chat?.blocks.find((b) => b.id === blockId);
+        if (!existing || !drafts.length) return [];
+        const first = drafts[0];
+        const firstType = normalizeBlockType(first.type ?? existing.type);
+        const firstOp = replaceOp(blockId, first.text ?? '', firstType);
+        firstOp.prevText = existing.text;
+        firstOp.prevType = existing.type;
+        const rest = drafts
+          .slice(1)
+          .map((d) => newBlock(d.text ?? '', normalizeBlockType(d.type ?? 'paragraph')));
+        const ops: Op[] = [firstOp];
+        let prev: BlockId = blockId;
+        for (const b of rest) {
+          ops.push(insertOp(b, prev));
+          prev = b.id;
+        }
+        if (ops.length > 1) {
+          const batch = newId('batch');
+          for (const op of ops) op.batch = batch;
+        }
+        get().applyOps(ops);
+        return [{ ...existing, type: firstType, text: first.text ?? '' }, ...rest];
+      },
+
       replaceBlock: (blockId, text, blockType) => {
-        get().applyOp(replaceOp(blockId, text, blockType));
+        const chat = activeChatOf(get());
+        const block = chat?.blocks.find((b) => b.id === blockId);
+        const op = replaceOp(blockId, text, blockType);
+        if (block) {
+          op.prevText = block.text;
+          op.prevType = block.type;
+        }
+        get().applyOp(op);
       },
 
       convertBlock: (blockId, type, text) => {
         const chat = activeChatOf(get());
         const block = chat?.blocks.find((b) => b.id === blockId);
         if (!block) return;
-        get().applyOp(replaceOp(blockId, text !== undefined ? text : block.text, type));
+        const op = replaceOp(blockId, text !== undefined ? text : block.text, type);
+        op.prevText = block.text;
+        op.prevType = block.type;
+        get().applyOp(op);
       },
 
       deleteBlock: (blockId) => {
@@ -608,6 +675,8 @@ export const useStoreActions = () =>
     applyOps: state.applyOps,
     undo: state.undo,
     insertBlock: state.insertBlock,
+    insertBlocks: state.insertBlocks,
+    replaceBlockWith: state.replaceBlockWith,
     replaceBlock: state.replaceBlock,
     convertBlock: state.convertBlock,
     deleteBlock: state.deleteBlock,

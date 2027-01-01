@@ -8,6 +8,7 @@ import type {
   BlockType,
   VectorType,
 } from './types';
+import { parseEmbed, parseImage } from './markdown';
 
 const now = () => Date.now();
 
@@ -26,6 +27,11 @@ export function normalizeBlockType(type: string): BlockType {
     case 'bullet':
     case 'numbered':
     case 'divider':
+    case 'math':
+    case 'chart':
+    case 'image':
+    case 'embed':
+    case 'table':
       return type;
     case 'heading':
       return 'h2';
@@ -154,7 +160,8 @@ export function invertOp(op: Op): Op {
         timestamp: now(),
         kind: 'replace',
         blockId: op.blockId,
-        text: op.text,
+        text: op.prevText ?? op.text,
+        blockType: op.prevType ?? op.blockType,
       };
     case 'delete':
       return insertOp(op.block!);
@@ -298,6 +305,22 @@ export function blockToMarkdown(block: Block): string {
       return `1. ${text}`;
     case 'divider':
       return '---';
+    case 'math':
+      return `$$\n${text}\n$$`;
+    case 'chart':
+      return '```chart\n' + text + '\n```';
+    case 'image': {
+      const img = parseImage(text);
+      const alt = img.alt.replace(/[[\]]/g, '');
+      const cap = img.caption.replace(/["\r\n]+/g, "'").trim();
+      return `![${alt}](${img.src}${cap ? ` "${cap}"` : ''})`;
+    }
+    case 'embed': {
+      const e = parseEmbed(text);
+      return e.title ? `[${e.title}](${e.url})` : e.url;
+    }
+    case 'table':
+      return text;
     default:
       return text;
   }

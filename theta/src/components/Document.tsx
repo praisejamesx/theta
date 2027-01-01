@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useActiveChat, useUI } from '../core/store';
 import { getVectorsForBlock, blocksToMarkdown, normalizeBlockType } from '../core/ops';
-import type { Block, BlockType, VectorType } from '../core/types';
+import type { Block, BlockId, BlockType, VectorType } from '../core/types';
 import type { LucideIcon } from 'lucide-react';
 import {
   Bold,
@@ -25,7 +25,40 @@ import {
   Minus,
   FileDown,
   Check,
+  Sigma,
+  LineChart,
+  CandlestickChart,
+  PieChart,
+  Image as ImageIcon,
+  AtSign,
+  Table2,
 } from 'lucide-react';
+import { renderInline } from './editor/InlineText';
+import { ChartBlock, ChartView, parseChart, switchChartType } from './editor/ChartView';
+import type { ChartType } from './editor/ChartView';
+import {
+  EmbedView,
+  ImageEditor,
+  ImageView,
+  MathView,
+  TableView,
+} from './editor/MediaBlocks';
+import {
+  CHART_FINANCE_TEMPLATE,
+  CHART_LINE_TEMPLATE,
+  CHART_PIE_TEMPLATE,
+  TABLE_TEMPLATE,
+} from '../core/templates';
+import {
+  isBareUrl,
+  isEmbedUrl,
+  isImageUrl,
+  looksLikeMarkdown,
+  parseMarkdown,
+  serializeEmbed,
+  serializeImage,
+} from '../core/markdown';
+import { fileToImage, imageFilesFromClipboard } from '../core/media';
 
 const VECTOR_META: { type: VectorType; label: string; icon: LucideIcon }[] = [
   { type: 'preserve', label: 'preserve', icon: Lock },
@@ -40,17 +73,66 @@ function vectorMeta(type: VectorType) {
   return VECTOR_META.find((v) => v.type === type) ?? VECTOR_META[5];
 }
 
-const BLOCK_MENU: { type: BlockType; label: string; icon: LucideIcon; hint: string }[] = [
-  { type: 'paragraph', label: 'Text', icon: Type, hint: '' },
-  { type: 'h1', label: 'Heading 1', icon: Heading1, hint: '# ' },
-  { type: 'h2', label: 'Heading 2', icon: Heading2, hint: '## ' },
-  { type: 'h3', label: 'Heading 3', icon: Heading3, hint: '### ' },
-  { type: 'bullet', label: 'Bulleted list', icon: List, hint: '- ' },
-  { type: 'numbered', label: 'Numbered list', icon: ListOrdered, hint: '1. ' },
-  { type: 'quote', label: 'Quote', icon: Quote, hint: '> ' },
-  { type: 'code', label: 'Code', icon: Code, hint: '```' },
-  { type: 'divider', label: 'Divider', icon: Minus, hint: '---' },
+type InsertKind =
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'bullet'
+  | 'numbered'
+  | 'quote'
+  | 'code'
+  | 'divider'
+  | 'math'
+  | 'chart'
+  | 'chart-finance'
+  | 'chart-pie'
+  | 'image'
+  | 'embed'
+  | 'table';
+
+interface InsertItem {
+  kind: InsertKind;
+  type: BlockType;
+  label: string;
+  icon: LucideIcon;
+  hint: string;
+  keywords: string;
+  template: string;
+}
+
+const INSERT_ITEMS: InsertItem[] = [
+  { kind: 'paragraph', type: 'paragraph', label: 'Text', icon: Type, hint: '', keywords: 'text paragraph body', template: '' },
+  { kind: 'h1', type: 'h1', label: 'Heading 1', icon: Heading1, hint: '# ', keywords: 'heading title h1', template: '' },
+  { kind: 'h2', type: 'h2', label: 'Heading 2', icon: Heading2, hint: '## ', keywords: 'heading subtitle h2', template: '' },
+  { kind: 'h3', type: 'h3', label: 'Heading 3', icon: Heading3, hint: '### ', keywords: 'heading h3', template: '' },
+  { kind: 'bullet', type: 'bullet', label: 'Bulleted list', icon: List, hint: '- ', keywords: 'list bullet unordered', template: '' },
+  { kind: 'numbered', type: 'numbered', label: 'Numbered list', icon: ListOrdered, hint: '1. ', keywords: 'list numbered ordered', template: '' },
+  { kind: 'quote', type: 'quote', label: 'Quote', icon: Quote, hint: '> ', keywords: 'quote blockquote citation', template: '' },
+  { kind: 'code', type: 'code', label: 'Code', icon: Code, hint: '```', keywords: 'code snippet monospace', template: '' },
+  { kind: 'divider', type: 'divider', label: 'Divider', icon: Minus, hint: '---', keywords: 'divider rule line separator', template: '' },
+  { kind: 'math', type: 'math', label: 'Math (LaTeX)', icon: Sigma, hint: '$$', keywords: 'math latex equation formula katex sigma', template: '' },
+  { kind: 'chart', type: 'chart', label: 'Chart', icon: LineChart, hint: 'line', keywords: 'chart line graph plot data area bar csv', template: CHART_LINE_TEMPLATE },
+  { kind: 'chart-finance', type: 'chart', label: 'Financial chart', icon: CandlestickChart, hint: 'candles', keywords: 'finance financial stock candlestick ohlc candles trading market', template: CHART_FINANCE_TEMPLATE },
+  { kind: 'chart-pie', type: 'chart', label: 'Pie chart', icon: PieChart, hint: 'share', keywords: 'pie donut share allocation chart', template: CHART_PIE_TEMPLATE },
+  { kind: 'image', type: 'image', label: 'Image', icon: ImageIcon, hint: 'upload', keywords: 'image photo picture upload file media', template: serializeImage({}) },
+  { kind: 'embed', type: 'embed', label: 'Tweet / link', icon: AtSign, hint: 'embed', keywords: 'tweet twitter x youtube video embed link bookmark preview', template: '' },
+  { kind: 'table', type: 'table', label: 'Table', icon: Table2, hint: 'markdown', keywords: 'table grid rows columns data markdown', template: TABLE_TEMPLATE },
 ];
+
+const TYPE_MENU_ITEMS = INSERT_ITEMS;
+
+const SLASH_TYPES = new Set<BlockType>(['paragraph', 'h1', 'h2', 'h3', 'quote', 'bullet', 'numbered']);
+
+function filterInsertItems(query: string): InsertItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return INSERT_ITEMS;
+  const tokens = q.split(/\s+/);
+  return INSERT_ITEMS.filter((it) => {
+    const hay = `${it.label} ${it.keywords} ${it.hint}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
+  });
+}
 
 const GLYPH: Record<BlockType, string> = {
   paragraph: '¶',
@@ -62,10 +144,15 @@ const GLYPH: Record<BlockType, string> = {
   numbered: '1.',
   code: '</>',
   divider: '—',
+  math: '∑',
+  chart: '∿',
+  image: '▣',
+  embed: '@',
+  table: '⊞',
 };
 
 const PLACEHOLDER: Record<BlockType, string> = {
-  paragraph: 'Write…',
+  paragraph: 'Write… or type / for math, charts, images, embeds',
   h1: 'Heading 1',
   h2: 'Heading 2',
   h3: 'Heading 3',
@@ -74,6 +161,11 @@ const PLACEHOLDER: Record<BlockType, string> = {
   bullet: 'List item',
   numbered: 'List item',
   divider: '',
+  math: 'E = mc^2',
+  chart: 'chart JSON or CSV…',
+  image: '',
+  embed: 'https://x.com/… or https://youtube.com/…',
+  table: '| column | column |',
 };
 
 interface SelState {
@@ -87,42 +179,43 @@ interface SelState {
   end?: number;
 }
 
-function inline(text: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  const pattern =
-    /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|_[^_\n]+_|~~[^~]+~~|\[[^\]]+\]\([^)]+\))/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let k = 0;
-  while ((m = pattern.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    const tok = m[0];
-    if (tok.startsWith('**')) out.push(<strong key={k++}>{tok.slice(2, -2)}</strong>);
-    else if (tok.startsWith('`'))
-      out.push(
-        <code key={k++} className="inline-code">
-          {tok.slice(1, -1)}
-        </code>,
-      );
-    else if (tok.startsWith('~~')) out.push(<s key={k++}>{tok.slice(2, -2)}</s>);
-    else if (tok.startsWith('[')) {
-      const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
-      if (mm)
-        out.push(
-          <a key={k++} href={mm[2]} target="_blank" rel="noreferrer">
-            {mm[1]}
-          </a>,
-        );
-      else out.push(tok);
-    } else out.push(<em key={k++}>{tok.slice(1, -1)}</em>);
-    last = m.index + tok.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
+}
+
+function InsertMenuItems({
+  items = INSERT_ITEMS,
+  activeType,
+  activeIndex,
+  onPick,
+}: {
+  items?: InsertItem[];
+  activeType?: BlockType;
+  activeIndex?: number;
+  onPick: (item: InsertItem) => void;
+}) {
+  return (
+    <>
+      {items.map((item, i) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.kind}
+            className={`type-menu-item ${activeType === item.type || activeIndex === i ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPick(item);
+            }}
+          >
+            <Icon size={14} strokeWidth={1.75} />
+            <span>{item.label}</span>
+            <span className="hint">{item.hint}</span>
+          </button>
+        );
+      })}
+    </>
+  );
 }
 
 export function Document() {
@@ -131,18 +224,24 @@ export function Document() {
   const {
     selectBlock,
     replaceBlock,
+    replaceBlockWith,
+    insertBlock,
+    insertBlocks,
     convertBlock,
     deleteBlock,
-    insertBlock,
     attachVector,
     removeVector,
     renameActiveChat,
+    undo,
   } = useStoreActions();
 
   const [title, setTitle] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [typeMenuFor, setTypeMenuFor] = useState<string | null>(null);
+  const [insertMenuFor, setInsertMenuFor] = useState<string | 'header' | null>(null);
+  const [slash, setSlash] = useState<{ blockId: string; index: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [sel, setSel] = useState<SelState | null>(null);
   const [vectorDraft, setVectorDraft] = useState<{
     type: VectorType;
@@ -161,8 +260,11 @@ export function Document() {
     setEditingId(null);
     setEditText('');
     setTypeMenuFor(null);
+    setInsertMenuFor(null);
+    setSlash(null);
     setSel(null);
     setVectorDraft(null);
+    setDragOver(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat?.id]);
 
@@ -175,7 +277,11 @@ export function Document() {
     }
   }, [editText, editingId]);
 
-  // Focus + caret position when entering edit mode
+  // Focus + caret position when entering edit mode or when the block type
+  // changes mid-edit (e.g. typing "# " or "$$" swaps the rendering branch).
+  const editingType = editingId
+    ? normalizeBlockType(chat?.blocks.find((b) => b.id === editingId)?.type ?? 'paragraph')
+    : null;
   useEffect(() => {
     if (editingId && editRef.current) {
       const el = editRef.current;
@@ -185,7 +291,21 @@ export function Document() {
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
     }
-  }, [editingId]);
+  }, [editingId, editingType]);
+
+  // Ctrl/Cmd+Z outside an active input walks the document history back.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== 'z') return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('input, textarea, [contenteditable="true"]')) return;
+      e.preventDefault();
+      undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo]);
 
   // Dismiss floating menus on outside click
   useEffect(() => {
@@ -194,23 +314,31 @@ export function Document() {
       if (toolbarRef.current && toolbarRef.current.contains(t)) return;
       setSel((cur) => (cur ? null : cur));
       setVectorDraft((cur) => (cur ? null : cur));
-      if (typeMenuFor) {
-        const menu = document.querySelector('.type-menu');
-        const gutter = (e.target as Element).closest?.('.gutter-btn');
-        if ((!menu || !menu.contains(t)) && !gutter) setTypeMenuFor(null);
+      if (typeMenuFor || insertMenuFor) {
+        const el = e.target as Element;
+        const inside = el.closest?.('.type-menu, .gutter-btn, .doc-insert-wrap');
+        if (!inside) {
+          setTypeMenuFor(null);
+          setInsertMenuFor(null);
+        }
       }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [typeMenuFor]);
+  }, [typeMenuFor, insertMenuFor]);
 
   if (!chat) return null;
 
   const words = chat.blocks.reduce((n, b) => {
     if (!b.text) return n;
+    if (normalizeBlockType(b.type) === 'image' || normalizeBlockType(b.type) === 'embed') return n;
     return n + b.text.trim().split(/\s+/).filter(Boolean).length;
   }, 0);
-  const chars = chat.blocks.reduce((n, b) => n + (b.text?.length ?? 0), 0);
+  const chars = chat.blocks.reduce((n, b) => {
+    const t = normalizeBlockType(b.type);
+    if (t === 'image' || t === 'embed') return n;
+    return n + (b.text?.length ?? 0);
+  }, 0);
   const readMin = words === 0 ? 0 : Math.max(1, Math.round(words / 220));
 
   const listNumbers: Record<string, number> = {};
@@ -241,6 +369,8 @@ export function Document() {
   const startEdit = (block: Block) => {
     selectBlock(block.id);
     setTypeMenuFor(null);
+    setInsertMenuFor(null);
+    setSlash(null);
     skipBlurRef.current = null;
     caretRef.current = 'end';
     setEditingId(block.id);
@@ -253,8 +383,124 @@ export function Document() {
       return;
     }
     if (editingId !== block.id) return;
+    setSlash(null);
     if (editText !== block.text) replaceBlock(block.id, editText);
     setEditingId(null);
+  };
+
+  const applyInsertItem = (block: Block, item: InsertItem) => {
+    setSlash(null);
+    setTypeMenuFor(null);
+    setInsertMenuFor(null);
+    skipBlurRef.current = block.id;
+
+    if (item.type === 'chart') {
+      skipBlurRef.current = null;
+      convertBlock(block.id, 'chart', item.template);
+      setEditText('');
+      setEditingId(null);
+      return;
+    }
+    if (item.type === 'divider') {
+      skipBlurRef.current = null;
+      convertBlock(block.id, 'divider', '');
+      const nb = insertBlock('', 'paragraph', block.id);
+      caretRef.current = 'start';
+      setEditText('');
+      setEditingId(nb.id);
+      return;
+    }
+    if (item.type === 'image') {
+      skipBlurRef.current = null;
+      convertBlock(block.id, 'image', serializeImage({}));
+      setEditText('');
+      setEditingId(block.id);
+      return;
+    }
+    const text = item.template;
+    convertBlock(block.id, item.type, text);
+    setEditText(text);
+    caretRef.current = text ? 'end' : 'start';
+    setEditingId(block.id);
+  };
+
+  const applyTypeItem = (block: Block, item: InsertItem) => {
+    setTypeMenuFor(null);
+    setInsertMenuFor(null);
+    setSlash(null);
+    const current = normalizeBlockType(block.type);
+    skipBlurRef.current = block.id;
+
+    if (item.type === 'divider') {
+      if (current !== 'divider') {
+        convertBlock(block.id, 'divider', '');
+        setEditingId(null);
+        setEditText('');
+      }
+      return;
+    }
+
+    let nextText: string;
+    if (current === item.type) {
+      nextText = block.text;
+    } else if (item.type === 'chart') {
+      nextText = item.template;
+    } else if (item.type === 'image') {
+      nextText = serializeImage({});
+    } else if (item.type === 'table') {
+      nextText = TABLE_TEMPLATE;
+    } else if (item.type === 'math' || item.type === 'embed') {
+      nextText = '';
+    } else {
+      nextText = block.text;
+    }
+
+    if (item.type === 'chart') {
+      skipBlurRef.current = null;
+      convertBlock(block.id, 'chart', nextText);
+      setEditText('');
+      setEditingId(null);
+      return;
+    }
+
+    skipBlurRef.current = null;
+    convertBlock(block.id, item.type, nextText);
+    setEditText(nextText);
+    caretRef.current = 'end';
+    setEditingId(block.id);
+  };
+
+  const insertItemAt = (item: InsertItem, at?: BlockId | null) => {
+    setTypeMenuFor(null);
+    setInsertMenuFor(null);
+    setSlash(null);
+    if (item.type === 'divider') {
+      const [div, para] = insertBlocks(
+        [
+          { type: 'divider', text: '' },
+          { type: 'paragraph', text: '' },
+        ],
+        at,
+      );
+      if (div && para) {
+        selectBlock(para.id);
+        caretRef.current = 'start';
+        setEditText('');
+        setEditingId(para.id);
+      }
+      return;
+    }
+    const [nb] = insertBlocks([{ type: item.type, text: item.template }], at);
+    if (!nb) return;
+    selectBlock(nb.id);
+    if (item.type === 'chart') {
+      setEditingId(null);
+      setEditText('');
+      return;
+    }
+    caretRef.current = item.template ? 'end' : 'start';
+    setEditText(item.template);
+    setEditingId(nb.id);
   };
 
   const handleEditChange = (
@@ -276,16 +522,25 @@ export function Document() {
           '*': 'bullet',
           '1.': 'numbered',
         };
+        setSlash(null);
         convertBlock(block.id, map[m[1]], '');
         setEditText('');
         return;
       }
       if (val === '```') {
+        setSlash(null);
         convertBlock(block.id, 'code', '');
         setEditText('');
         return;
       }
+      if (val === '$$') {
+        setSlash(null);
+        convertBlock(block.id, 'math', '');
+        setEditText('');
+        return;
+      }
       if (val === '---') {
+        setSlash(null);
         skipBlurRef.current = block.id;
         convertBlock(block.id, 'divider', '');
         const nb = insertBlock('', 'paragraph', block.id);
@@ -295,6 +550,16 @@ export function Document() {
         return;
       }
     }
+
+    if (SLASH_TYPES.has(type)) {
+      if (val.startsWith('/') && !val.includes('\n') && val.length <= 36) {
+        setSlash({ blockId: block.id, index: 0 });
+      } else if (slash?.blockId === block.id) {
+        setSlash(null);
+      }
+    } else if (slash?.blockId === block.id) {
+      setSlash(null);
+    }
     setEditText(val);
   };
 
@@ -303,9 +568,40 @@ export function Document() {
     block: Block,
   ) => {
     const type = normalizeBlockType(block.type);
+    const slashActive = !!slash && slash.blockId === block.id && editingId === block.id;
+    const slashItems = slashActive ? filterInsertItems(editText.replace(/^\//, '')) : [];
+
+    if (slashActive && slashItems.length > 0) {
+      const active = clamp(slash!.index, 0, slashItems.length - 1);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlash({ blockId: block.id, index: (active + 1) % slashItems.length });
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlash({
+          blockId: block.id,
+          index: (active - 1 + slashItems.length) % slashItems.length,
+        });
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        applyInsertItem(block, slashItems[active]);
+        return;
+      }
+    }
 
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (slashActive) {
+        skipBlurRef.current = block.id;
+        setSlash(null);
+        setEditText(block.text);
+        setEditingId(null);
+        return;
+      }
       blurEdit(block);
       return;
     }
@@ -332,6 +628,7 @@ export function Document() {
         setEditText('');
         setEditingId(nb.id);
         setTypeMenuFor(null);
+        setInsertMenuFor(null);
         return;
       }
 
@@ -343,6 +640,7 @@ export function Document() {
       setEditText(after);
       setEditingId(nb.id);
       setTypeMenuFor(null);
+      setInsertMenuFor(null);
       return;
     }
 
@@ -353,37 +651,154 @@ export function Document() {
       const prev = chat.blocks[idx - 1];
       deleteBlock(block.id);
       if (prev) {
-        caretRef.current = 'end';
-        setEditText(prev.text);
-        setEditingId(prev.id);
+        const prevType = normalizeBlockType(prev.type);
+        if (prevType === 'divider') {
+          setEditingId(null);
+        } else {
+          caretRef.current = 'end';
+          setEditText(prev.text);
+          setEditingId(prev.id);
+        }
       } else {
         setEditingId(null);
       }
     }
   };
 
-  const applyType = (block: Block, type: BlockType) => {
-    setTypeMenuFor(null);
-    const nextText = type === 'divider' ? '' : block.text;
-    convertBlock(block.id, type, nextText);
-    if (type !== 'divider' && type !== 'code') {
-      caretRef.current = 'end';
-      setEditText(nextText);
-      setEditingId(block.id);
-    } else if (type === 'code') {
-      caretRef.current = 'end';
-      setEditText(nextText);
-      setEditingId(block.id);
+  const addImageDrafts = async (
+    files: File[],
+    replaceBlockId?: BlockId | null,
+    at?: BlockId | null,
+  ) => {
+    const loaded = await Promise.all(
+      files.map(async (f) => {
+        try {
+          const img = await fileToImage(f);
+          return { type: 'image' as BlockType, text: serializeImage({ src: img.src, alt: img.alt }) };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const drafts = loaded.filter((d): d is { type: BlockType; text: string } => !!d);
+    if (!drafts.length) return;
+    if (replaceBlockId) {
+      replaceBlockWith(replaceBlockId, drafts);
+    } else {
+      const blocks = insertBlocks(drafts, at ?? null);
+      const first = blocks[0];
+      if (first) selectBlock(first.id);
     }
   };
 
-  const addBlockAfter = (block: Block) => {
-    const nb = insertBlock('', 'paragraph', block.id);
-    caretRef.current = 'end';
-    selectBlock(nb.id);
-    setEditText('');
-    setEditingId(nb.id);
+  const handleTextareaPaste = (
+    e: React.ClipboardEvent<HTMLTextAreaElement>,
+    block: Block,
+  ) => {
+    const cd = e.clipboardData;
+    const files = imageFilesFromClipboard(cd);
+    if (files.length) {
+      e.preventDefault();
+      skipBlurRef.current = block.id;
+      const empty = editText.trim() === '';
+      setSlash(null);
+      setEditingId(null);
+      setEditText('');
+      if (empty) {
+        void addImageDrafts(files, block.id, null);
+      } else {
+        if (editText !== block.text) replaceBlock(block.id, editText);
+        void addImageDrafts(files, null, block.id);
+      }
+      return;
+    }
+
+    const text = cd.getData('text/plain');
+    if (!text) return;
+    const trimmed = text.trim();
+    const type = normalizeBlockType(block.type);
+    const selStart = e.currentTarget.selectionStart ?? editText.length;
+    const selEnd = e.currentTarget.selectionEnd ?? editText.length;
+    const before = editText.slice(0, selStart);
+    const after = editText.slice(selEnd);
+    const wholeBlockEmpty = editText.trim() === '';
+    const singleUrl = isBareUrl(trimmed) && !trimmed.includes('\n');
+    const embedUrl = singleUrl && isEmbedUrl(trimmed);
+    const imageUrl = singleUrl && isImageUrl(trimmed);
+    if (!looksLikeMarkdown(text) && !embedUrl && !imageUrl) return;
+
+    e.preventDefault();
+    skipBlurRef.current = block.id;
+    setSlash(null);
     setTypeMenuFor(null);
+
+    if (singleUrl && (embedUrl || imageUrl || (wholeBlockEmpty && !before.trim() && !after.trim()))) {
+      const draft = imageUrl
+        ? { type: 'image' as BlockType, text: serializeImage({ src: trimmed }) }
+        : { type: 'embed' as BlockType, text: serializeEmbed(trimmed) };
+      if (wholeBlockEmpty && !before.trim() && !after.trim()) {
+        replaceBlock(block.id, draft.text, draft.type);
+      } else {
+        if (editText !== block.text) replaceBlock(block.id, editText);
+        insertBlocks([draft], block.id);
+      }
+      setEditingId(null);
+      setEditText('');
+      return;
+    }
+
+    const parsed = parseMarkdown(text);
+    const drafts: { type: BlockType; text: string }[] = [];
+    const beforeTrim = before.replace(/\s+$/, '');
+    const afterTrim = after.replace(/^\s+/, '');
+    if (before.trim()) {
+      drafts.push({ type: type === 'paragraph' ? 'paragraph' : type, text: beforeTrim });
+    }
+    drafts.push(...parsed);
+    if (after.trim()) drafts.push({ type: 'paragraph', text: afterTrim });
+    replaceBlockWith(block.id, drafts);
+    setEditingId(null);
+    setEditText('');
+  };
+
+  const handleDocPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('textarea, input, [contenteditable="true"]')) return;
+    const cd = e.clipboardData;
+    const at = ui.selectedBlockId ?? chat.blocks[chat.blocks.length - 1]?.id ?? null;
+    const files = imageFilesFromClipboard(cd);
+    if (files.length) {
+      e.preventDefault();
+      void addImageDrafts(files, null, at);
+      return;
+    }
+    const text = cd.getData('text/plain');
+    if (!text.trim()) return;
+    const trimmed = text.trim();
+    const singleUrl = isBareUrl(trimmed) && !trimmed.includes('\n');
+    if (!singleUrl && !looksLikeMarkdown(text)) return;
+    e.preventDefault();
+    let drafts: { type: BlockType; text: string }[];
+    if (singleUrl) {
+      if (isImageUrl(trimmed)) drafts = [{ type: 'image', text: serializeImage({ src: trimmed }) }];
+      else drafts = [{ type: 'embed', text: serializeEmbed(trimmed) }];
+    } else {
+      drafts = parseMarkdown(text);
+    }
+    const inserted = insertBlocks(drafts, at);
+    if (inserted[0]) selectBlock(inserted[0].id);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) {
+      setDragOver(false);
+      return;
+    }
+    e.preventDefault();
+    setDragOver(false);
+    const at = ui.selectedBlockId ?? chat.blocks[chat.blocks.length - 1]?.id ?? null;
+    void addImageDrafts(files, null, at);
   };
 
   const captureViewSelection = (
@@ -492,13 +907,13 @@ export function Document() {
     const text = block.text ?? '';
     switch (type) {
       case 'h1':
-        return <h1 className="blk blk-h1">{inline(text)}</h1>;
+        return <h1 className="blk blk-h1">{renderInline(text)}</h1>;
       case 'h2':
-        return <h2 className="blk blk-h2">{inline(text)}</h2>;
+        return <h2 className="blk blk-h2">{renderInline(text)}</h2>;
       case 'h3':
-        return <h3 className="blk blk-h3">{inline(text)}</h3>;
+        return <h3 className="blk blk-h3">{renderInline(text)}</h3>;
       case 'quote':
-        return <blockquote className="blk blk-quote">{inline(text)}</blockquote>;
+        return <blockquote className="blk blk-quote">{renderInline(text)}</blockquote>;
       case 'code':
         return (
           <pre className="blk blk-code">
@@ -509,25 +924,143 @@ export function Document() {
         return (
           <div className="blk blk-list">
             <span className="blk-marker">•</span>
-            <span className="blk-list-text">{inline(text)}</span>
+            <span className="blk-list-text">{renderInline(text)}</span>
           </div>
         );
       case 'numbered':
         return (
           <div className="blk blk-list">
             <span className="blk-marker">{num ?? 1}.</span>
-            <span className="blk-list-text">{inline(text)}</span>
+            <span className="blk-list-text">{renderInline(text)}</span>
           </div>
         );
       case 'divider':
         return <hr className="blk-divider" />;
+      case 'math':
+        return <MathView tex={text} />;
+      case 'chart':
+        return (
+          <ChartBlock
+            text={text}
+            onEdit={() => startEdit(block)}
+            onTypeChange={(t: ChartType) => replaceBlock(block.id, switchChartType(block.text, t))}
+          />
+        );
+      case 'image':
+        return <ImageView text={text} />;
+      case 'embed':
+        return <EmbedView text={text} />;
+      case 'table':
+        return <TableView text={text} />;
       default:
-        return <p className="blk blk-p">{inline(text)}</p>;
+        return <p className="blk blk-p">{renderInline(text)}</p>;
     }
   };
 
+  const renderBlockEditor = (block: Block, type: BlockType) => {
+    const textarea = (
+      <textarea
+        ref={editRef}
+        className={`blk-textarea blk-t-${type}`}
+        value={editText}
+        placeholder={PLACEHOLDER[type]}
+        spellCheck={type !== 'code' && type !== 'math' && type !== 'chart' && type !== 'table'}
+        rows={1}
+        onChange={(e) => handleEditChange(e, block)}
+        onKeyDown={(e) => handleEditKeyDown(e, block)}
+        onBlur={() => blurEdit(block)}
+        onPaste={(e) => handleTextareaPaste(e, block)}
+        onSelect={(e) => captureEditSelection(e.currentTarget, block)}
+        onMouseUp={(e) => captureEditSelection(e.currentTarget, block)}
+      />
+    );
+
+    if (type === 'image') {
+      return (
+        <ImageEditor
+          text={block.text}
+          onChange={(next) => replaceBlock(block.id, next)}
+          onClose={() => {
+            skipBlurRef.current = block.id;
+            setEditingId(null);
+            setEditText('');
+          }}
+        />
+      );
+    }
+
+    if (type === 'math') {
+      return (
+        <>
+          {textarea}
+          <div className="math-live" onMouseDown={(e) => e.preventDefault()}>
+            <MathView tex={editText} />
+          </div>
+        </>
+      );
+    }
+
+    if (type === 'chart') {
+      const parsed = parseChart(editText);
+      return (
+        <>
+          {textarea}
+          <div
+            className="chart-live"
+            data-no-sel
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {parsed.spec ? (
+              <ChartView spec={parsed.spec} />
+            ) : (
+              <div className="chart-live-err">{parsed.error}</div>
+            )}
+          </div>
+        </>
+      );
+    }
+
+    if (type === 'table') {
+      return (
+        <>
+          {textarea}
+          <div className="table-live" onMouseDown={(e) => e.preventDefault()}>
+            <TableView text={editText} />
+          </div>
+        </>
+      );
+    }
+
+    if (type === 'bullet' || type === 'numbered') {
+      return (
+        <div className="blk-list-edit">
+          <span className="blk-marker">
+            {type === 'bullet' ? '•' : `${listNumbers[block.id] ?? 1}.`}
+          </span>
+          {textarea}
+        </div>
+      );
+    }
+
+    return textarea;
+  };
+
   return (
-    <div className="document-scroll">
+    <div
+      className={`document-scroll ${dragOver ? 'is-dragging' : ''}`}
+      onPaste={handleDocPaste}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOver(false);
+      }}
+      onDrop={handleDrop}
+    >
+      {dragOver && <div className="doc-drop">drop image to insert</div>}
       <div className="doc-page">
         <div className="doc-title-row">
           <input
@@ -549,10 +1082,42 @@ export function Document() {
               <span className="doc-meta-dot" />
               <span>{readMin} min read</span>
             </div>
-            <button className="doc-action" onClick={handleExport} title="Export markdown">
-              <FileDown size={12} strokeWidth={1.75} />
-              <span>export .md</span>
-            </button>
+            <div className="doc-meta-actions">
+              <div className="doc-insert-wrap" data-no-sel>
+                <button
+                  className={`doc-action ${insertMenuFor === 'header' ? 'is-open' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTypeMenuFor(null);
+                    setSel(null);
+                    setInsertMenuFor(insertMenuFor === 'header' ? null : 'header');
+                  }}
+                  title="Insert block"
+                >
+                  <Plus size={12} strokeWidth={1.8} />
+                  <span>insert</span>
+                </button>
+                {insertMenuFor === 'header' && (
+                  <div
+                    className="type-menu insert-menu header-insert-menu"
+                    data-no-sel
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="type-menu-label">insert block</div>
+                    <InsertMenuItems
+                      items={INSERT_ITEMS}
+                      onPick={(item) =>
+                        insertItemAt(item, ui.selectedBlockId ?? chat.blocks[chat.blocks.length - 1]?.id ?? null)
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+              <button className="doc-action" onClick={handleExport} title="Export markdown">
+                <FileDown size={12} strokeWidth={1.75} />
+                <span>export .md</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -570,7 +1135,7 @@ export function Document() {
             >
               <span className="doc-empty-line">Begin with a sentence.</span>
               <span className="doc-empty-hint">
-                write directly — or ask theta on the right to draft with you
+                write directly, paste markdown — or type / for math, charts, images and embeds
               </span>
             </button>
           )}
@@ -580,22 +1145,11 @@ export function Document() {
             const vectors = getVectorsForBlock(chat, block.id);
             const isEditing = editingId === block.id;
             const isSelected = ui.selectedBlockId === block.id;
-
-            const textarea = (
-              <textarea
-                ref={editRef}
-                className={`blk-textarea blk-t-${type}`}
-                value={editText}
-                placeholder={PLACEHOLDER[type]}
-                spellCheck
-                rows={1}
-                onChange={(e) => handleEditChange(e, block)}
-                onKeyDown={(e) => handleEditKeyDown(e, block)}
-                onBlur={() => blurEdit(block)}
-                onSelect={(e) => captureEditSelection(e.currentTarget, block)}
-                onMouseUp={(e) => captureEditSelection(e.currentTarget, block)}
-              />
-            );
+            const slashActive = isEditing && slash?.blockId === block.id;
+            const slashItems = slashActive ? filterInsertItems(editText.replace(/^\//, '')) : [];
+            const slashIndex = slashItems.length
+              ? clamp(slash!.index, 0, slashItems.length - 1)
+              : 0;
 
             return (
               <div
@@ -621,6 +1175,7 @@ export function Document() {
                     title="Change block type"
                     onClick={(e) => {
                       e.stopPropagation();
+                      setInsertMenuFor(null);
                       setTypeMenuFor(typeMenuFor === block.id ? null : block.id);
                       setSel(null);
                     }}
@@ -632,7 +1187,9 @@ export function Document() {
                     title="Insert block below"
                     onClick={(e) => {
                       e.stopPropagation();
-                      addBlockAfter(block);
+                      setTypeMenuFor(null);
+                      setSel(null);
+                      setInsertMenuFor(insertMenuFor === block.id ? null : block.id);
                     }}
                   >
                     <Plus size={12} strokeWidth={1.75} />
@@ -640,37 +1197,46 @@ export function Document() {
                 </div>
 
                 {isEditing ? (
-                  type === 'bullet' || type === 'numbered' ? (
-                    <div className="blk-list-edit">
-                      <span className="blk-marker">
-                        {type === 'bullet' ? '•' : `${listNumbers[block.id] ?? 1}.`}
-                      </span>
-                      {textarea}
-                    </div>
-                  ) : (
-                    textarea
-                  )
+                  renderBlockEditor(block, type)
                 ) : (
                   <div className="blk-view">{renderBlockView(block, type, listNumbers[block.id])}</div>
+                )}
+
+                {slashActive && slashItems.length > 0 && (
+                  <div
+                    className="type-menu slash-menu"
+                    data-no-sel
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <div className="type-menu-label">
+                      blocks {editText.length > 1 ? `· ${editText.slice(1)}` : ''}
+                    </div>
+                    <InsertMenuItems
+                      items={slashItems}
+                      activeIndex={slashIndex}
+                      onPick={(item) => applyInsertItem(block, item)}
+                    />
+                  </div>
                 )}
 
                 {typeMenuFor === block.id && (
                   <div className="type-menu" data-no-sel onClick={(e) => e.stopPropagation()}>
                     <div className="type-menu-label">turn into</div>
-                    {BLOCK_MENU.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.type}
-                          className={`type-menu-item ${type === item.type ? 'active' : ''}`}
-                          onClick={() => applyType(block, item.type)}
-                        >
-                          <Icon size={14} strokeWidth={1.75} />
-                          <span>{item.label}</span>
-                          <span className="hint">{item.hint}</span>
-                        </button>
-                      );
-                    })}
+                    <InsertMenuItems
+                      items={TYPE_MENU_ITEMS}
+                      activeType={type}
+                      onPick={(item) => applyTypeItem(block, item)}
+                    />
+                  </div>
+                )}
+
+                {insertMenuFor === block.id && (
+                  <div className="type-menu insert-menu" data-no-sel onClick={(e) => e.stopPropagation()}>
+                    <div className="type-menu-label">insert below</div>
+                    <InsertMenuItems
+                      items={INSERT_ITEMS}
+                      onPick={(item) => insertItemAt(item, block.id)}
+                    />
                   </div>
                 )}
 
