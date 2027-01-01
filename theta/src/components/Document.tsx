@@ -84,7 +84,7 @@ export function Document() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, [vectorMenu]);
 
-  const handleSelection = (e: MouseEvent, blockId: string) => {
+  const handleSelection = (blockId: string) => {
     const sel = window.getSelection();
     if (!sel || sel.toString().trim().length === 0) return;
     const rect = sel.getRangeAt(0).getBoundingClientRect();
@@ -117,7 +117,6 @@ export function Document() {
           const vectors = getVectorsForBlock(chat, block.id);
           const isSelected = ui.selectedBlockId === block.id;
           const isEditing = editingId === block.id;
-          const showVectorMenu = vectorMenu?.blockId === block.id;
 
           return (
             <div
@@ -125,13 +124,13 @@ export function Document() {
               className={`block ${
                 isSelected ? 'selected' : ''
               } ${vectors.some((v) => v.type === 'preserve') ? 'preserved' : ''}`}
-              onClick={(e) => {
+              onClick={() => {
                 setEditingId(null);
                 setFormatMenu(null);
                 setVectorMenu(null);
                 selectBlock(block.id);
               }}
-              onMouseUp={(e) => handleSelection(e, block.id)}
+              onMouseUp={() => handleSelection(block.id)}
               onDoubleClick={() => {
                 setEditingId(block.id);
                 setEditText(block.text);
@@ -325,7 +324,7 @@ export function Document() {
           );
         })}
 
-        {showVectorMenu && (
+        {vectorMenu && (
           <div ref={vectorMenuRef} className="fixed z-50 bg-[#050505] border border-[#333] rounded p-2 shadow-[0_20px_40px_-10px_rgba(0,0,0,0.7)]" style={{ left: vectorMenu.x, top: vectorMenu.y }}>
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#666] mb-2 font-mono">Attach vector</div>
             {['thought', 'objection', 'question', 'alternative', 'reference', 'preserve'].map((type) => {

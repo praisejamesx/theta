@@ -6,7 +6,7 @@ import {
   useUI,
 } from '../core/store';
 import { ai } from '../core/ai';
-import { Send, StopCircle, Plus } from 'lucide-react';
+import { Send, StopCircle } from 'lucide-react';
 
 export function Conversation() {
   const [input, setInput] = useState('');

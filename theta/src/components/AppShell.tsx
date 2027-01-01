@@ -4,7 +4,7 @@ import { Conversation } from './Conversation';
 import { Document } from './Document';
 import { ThetaLogo } from './ThetaLogo';
 import { Menu, Settings } from 'lucide-react';
-import { useUI, useStoreActions } from '../core/store';
+import { useStoreActions } from '../core/store';
 
 export default function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
