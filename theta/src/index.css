@@ -619,7 +619,12 @@ button {
   overflow-wrap: anywhere;
   min-height: 1.72em;
 }
+/* blank paragraphs hold their line height; only the last block hints */
 .blk-p:empty::before {
+  content: ' ';
+  white-space: pre;
+}
+.doc-block:last-child .blk-p:empty::before {
   content: 'Write…';
   color: #a19e95;
   font-style: italic;

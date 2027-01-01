@@ -323,7 +323,15 @@ export function Document() {
         setEditText('');
         return;
       }
-      if (editText === '' && type === 'paragraph') {
+      if (editText === '' && !isList) {
+        // Enter on an empty line — move the cursor down to a fresh paragraph
+        // below, so pressing Enter repeatedly walks down the page.
+        skipBlurRef.current = block.id;
+        const nb = insertBlock('', 'paragraph', block.id);
+        caretRef.current = 'start';
+        setEditText('');
+        setEditingId(nb.id);
+        setTypeMenuFor(null);
         return;
       }
 
