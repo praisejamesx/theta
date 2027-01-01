@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   useStoreActions,
   useActiveChat,
@@ -9,8 +9,22 @@ import {
   blocksToMarkdown,
 } from '../core/ops';
 import {
-  Edit2, Trash2, Link as LinkIcon, Plus, Heading1, Heading2, Heading3,
-  List, ListOrdered, Quote, Code, Bold, Italic, FileText, Save, Maximize, RotateCw,
+  Edit2,
+  Trash2,
+  Link as LinkIcon,
+  Plus,
+  Heading1,
+  Heading2,
+  Heading3,
+  List,
+  ListOrdered,
+  Quote,
+  Code,
+  Bold,
+  Italic,
+  FileText,
+  Save,
+  RotateCw,
 } from 'lucide-react';
 
 const VECTOR_ICONS: Record<string, React.ElementType> = {
@@ -23,12 +37,12 @@ const VECTOR_ICONS: Record<string, React.ElementType> = {
 };
 
 const VECTOR_LABELS: Record<string, string> = {
-  preserve: 'PRESERVE',
-  objection: 'OBJECTION',
-  question: 'QUESTION',
-  alternative: 'ALTERNATIVE',
-  reference: 'REFERENCE',
-  thought: 'THOUGHT',
+  preserve: 'preserve',
+  objection: 'objection',
+  question: 'question',
+  alternative: 'alternative',
+  reference: 'reference',
+  thought: 'thought',
 };
 
 export function Document() {
@@ -44,6 +58,8 @@ export function Document() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [formatMenu, setFormatMenu] = useState<string | null>(null);
+  const [vectorMenu, setVectorMenu] = useState<{ blockId: string; x: number; y: number } | null>(null);
+  const vectorMenuRef = useRef<HTMLDivElement>(null);
 
   if (!chat) return null;
 
@@ -58,6 +74,23 @@ export function Document() {
     URL.revokeObjectURL(url);
   };
 
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (vectorMenuRef.current && !vectorMenuRef.current.contains(e.target as Node)) {
+        setVectorMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [vectorMenu]);
+
+  const handleSelection = (e: MouseEvent, blockId: string) => {
+    const sel = window.getSelection();
+    if (!sel || sel.toString().trim().length === 0) return;
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    setVectorMenu({ blockId, x: rect.left, y: rect.top - 160 });
+  };
+
   return (
     <div className="document-pane">
       <header className="document-header">
@@ -65,48 +98,45 @@ export function Document() {
           <div className="document-title-dot" />
           <span className="document-title-text">Working document</span>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleExport}
-            className="btn-icon"
-            title="Export markdown"
-          >
-            <FileText className="h-4 w-4" />
-          </button>
-          <button
-            className="btn-icon"
-            title="Maximise document"
-          >
-            <Maximize className="h-4 w-4" />
-          </button>
-        </div>
+        <button
+          onClick={handleExport}
+          className="btn-icon"
+          title="Export markdown"
+        >
+          <FileText className="h-4 w-4" />
+        </button>
       </header>
 
       <div className="document-scroll">
         {chat.blocks.length === 0 && (
           <div className="document-empty">
-            Start writing. Select a passage and attach a vector to direct how theta works with it.
+            Start writing. Select text and attach a vector to direct how theta works with it.
           </div>
         )}
         {chat.blocks.map((block) => {
           const vectors = getVectorsForBlock(chat, block.id);
           const isSelected = ui.selectedBlockId === block.id;
           const isEditing = editingId === block.id;
+          const showVectorMenu = vectorMenu?.blockId === block.id;
+
           return (
             <div
               key={block.id}
               className={`block ${
                 isSelected ? 'selected' : ''
               } ${vectors.some((v) => v.type === 'preserve') ? 'preserved' : ''}`}
-              onClick={() => {
+              onClick={(e) => {
                 setEditingId(null);
                 setFormatMenu(null);
+                setVectorMenu(null);
                 selectBlock(block.id);
               }}
+              onMouseUp={(e) => handleSelection(e, block.id)}
               onDoubleClick={() => {
                 setEditingId(block.id);
                 setEditText(block.text);
                 setFormatMenu(null);
+                setVectorMenu(null);
               }}
             >
               {isEditing ? (
@@ -146,13 +176,13 @@ export function Document() {
                     {formatMenu === block.id && (
                       <div className="absolute -top-10 right-0 z-20 bg-[#050505] border border-[#333] rounded p-2 shadow-[0_20px_40px_-10px_rgba(0,0,0,0.7)]">
                         <button
-                          onClick={() => { setFormatMenu(null); if(block.id) replaceBlock(block.id, `# ${block.text}`); }}
+                          onClick={() => { setFormatMenu(null); replaceBlock(block.id, `# ${block.text}`); }}
                           className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
                           <Heading1 className="h-3 w-3 mr-1" /> Heading 1
                         </button>
                         <button
-                          onClick={() => { setFormatMenu(null); if(block.id) replaceBlock(block.id, `## ${block.text}`); }}
+                          onClick={() => { setFormatMenu(null); replaceBlock(block.id, `## ${block.text}`); }}
                           className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
                           <Heading2 className="h-3 w-3 mr-1" /> Heading 2
@@ -207,6 +237,7 @@ export function Document() {
                       onClick={(e) => {
                         e.stopPropagation();
                         setFormatMenu(formatMenu === block.id ? null : block.id);
+                        setVectorMenu(null);
                       }}
                       className="absolute -right-8 top-1 opacity-0 group-hover:opacity-100 p-1 text-[#666] hover:text-[#fafafa] transition-opacity"
                       title="Format"
@@ -227,6 +258,7 @@ export function Document() {
                           setEditingId(block.id);
                           setEditText(block.text);
                           setFormatMenu(null);
+                          setVectorMenu(null);
                         }}
                         className="p-1 text-[#666] hover:text-[#fafafa]"
                         title="Edit"
@@ -292,33 +324,35 @@ export function Document() {
             </div>
           );
         })}
-      </div>
 
-      <div className="document-footer">
-        <div className="attach-source">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-[#666] block mb-2 font-mono">
-            Attach source
-          </label>
-          <input
-            placeholder="URL or file path…"
-            className="source-input"
-          />
-        </div>
-
-        <button
-          onClick={() => {
-            if (!chat || !ui.selectedBlockId) return;
-            attachVector(ui.activeVectorType ?? 'thought', ui.selectedBlockId, '');
-          }}
-          className="attach-button"
-          disabled={!ui.selectedBlockId}
-        >
-          Attach vector to selection
-        </button>
-        {!ui.selectedBlockId && (
-          <p className="text-[11px] text-[#666]/60 font-mono">
-            Select a passage in the document first.
-          </p>
+        {showVectorMenu && (
+          <div ref={vectorMenuRef} className="fixed z-50 bg-[#050505] border border-[#333] rounded p-2 shadow-[0_20px_40px_-10px_rgba(0,0,0,0.7)]" style={{ left: vectorMenu.x, top: vectorMenu.y }}>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#666] mb-2 font-mono">Attach vector</div>
+            {['thought', 'objection', 'question', 'alternative', 'reference', 'preserve'].map((type) => {
+              const Icon = VECTOR_ICONS[type] || Plus;
+              return (
+                <button
+                  key={type}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!chat || !ui.selectedBlockId) return;
+                    attachVector(type as any, ui.selectedBlockId, '');
+                    setVectorMenu(null);
+                  }}
+                  className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                >
+                  <Icon className="h-3 w-3 mr-1" />
+                  {VECTOR_LABELS[type]}
+                </button>
+              );
+            })}
+            <div className="h-[1px] bg-[#1a1a1a] my-1.5" />
+            <label className="text-[10px] font-bold uppercase tracking-wider text-[#666] block mb-1 font-mono">Source URL</label>
+            <input
+              placeholder="https://…"
+              className="w-full px-2 py-1.5 border border-[#333] rounded bg-[#050505] text-[#fafafa] text-xs focus:outline-none focus:border-[#fafafa]"
+            />
+          </div>
         )}
       </div>
     </div>
