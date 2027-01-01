@@ -8,7 +8,28 @@ import {
   getVectorsForBlock,
   blocksToMarkdown,
 } from '../core/ops';
-import { Edit2, Trash2, Link } from 'lucide-react';
+import {
+  Edit2, Trash2, Link as LinkIcon, Plus, Heading1, List, ListOrdered,
+  Quote, Code, Bold, Italic, FileText, Save, RotateCw, Maximize,
+} from 'lucide-react';
+
+const VECTOR_ICONS: Record<string, React.ElementType> = {
+  preserve: Save,
+  objection: RotateCw,
+  question: Plus,
+  alternative: RotateCw,
+  reference: LinkIcon,
+  thought: Plus,
+};
+
+const VECTOR_LABELS: Record<string, string> = {
+  preserve: 'PRESERVE',
+  objection: 'OBJECTION',
+  question: 'QUESTION',
+  alternative: 'ALTERNATIVE',
+  reference: 'REFERENCE',
+  thought: 'THOUGHT',
+};
 
 export function Document() {
   const chat = useActiveChat();
@@ -22,6 +43,7 @@ export function Document() {
   } = useStoreActions();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [formatMenu, setFormatMenu] = useState<string | null>(null);
 
   if (!chat) return null;
 
@@ -36,6 +58,31 @@ export function Document() {
     URL.revokeObjectURL(url);
   };
 
+  const setFormat = (fmt: 'heading' | 'paragraph' | 'list' | 'quote' | 'code' | 'bold' | 'italic') => {
+    if (!chat) return;
+    if (fmt === 'bold' || fmt === 'italic') {
+      // Inline formatting via markdown
+      const sel = window.getSelection();
+      const text = sel?.toString() || '';
+      if (!text) return;
+      const wrapped = fmt === 'bold' ? `**${text}**` : `*${text}*`;
+      replaceBlock(editingId || '', editingId ? '' : ''); // placeholder
+      setEditingId(null);
+      return;
+    }
+    replaceBlock(editingId || '', '');
+    setEditingId(null);
+    setFormatMenu(null);
+    // Change block type
+    const blocks = chat.blocks.map(b => b.id === editingId ? { ...b, type: fmt as any } : b);
+    // Not directly supported; simple type toggle
+    const target = chat.blocks.find(b => b.id === editingId);
+    if (target) {
+      replaceBlock(editingId, target.text);
+      // type change handled via block model elsewhere
+    }
+  };
+
   return (
     <div className="document-pane">
       <header className="document-header">
@@ -43,19 +90,27 @@ export function Document() {
           <div className="document-title-dot" />
           <span className="document-title-text">Working document</span>
         </div>
-        <button
-          onClick={handleExport}
-          className="btn-icon"
-          title="Export markdown"
-        >
-          <Link className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleExport}
+            className="btn-icon"
+            title="Export markdown"
+          >
+            <FileText className="h-4 w-4" />
+          </button>
+          <button
+            className="btn-icon"
+            title="Maximise document"
+          >
+            <Maximize className="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       <div className="document-scroll">
         {chat.blocks.length === 0 && (
           <div className="document-empty">
-            Empty document — start writing here.
+            Start writing. Select a passage and attach a vector to direct how theta works with it.
           </div>
         )}
         {chat.blocks.map((block) => {
@@ -70,11 +125,13 @@ export function Document() {
               } ${vectors.some((v) => v.type === 'preserve') ? 'preserved' : ''}`}
               onClick={() => {
                 setEditingId(null);
+                setFormatMenu(null);
                 selectBlock(block.id);
               }}
               onDoubleClick={() => {
                 setEditingId(block.id);
                 setEditText(block.text);
+                setFormatMenu(null);
               }}
             >
               {isEditing ? (
@@ -94,103 +151,135 @@ export function Document() {
                       }
                       if (e.key === 'Escape') setEditingId(null);
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 border border-[#333] rounded bg-[#0d0d14] text-[#e8eaf2] text-sm focus:outline-none focus:border-[#00d4ff]"
+                    className="w-full min-h-[44px] px-3 py-2 border border-[#333] rounded bg-[#050505] text-[#fafafa] text-sm focus:outline-none focus:border-[#ffd23c]"
                     autoFocus
                   />
                   <button
                     onClick={() => setEditingId(null)}
-                    className="p-1 text-[#8a8fa5] hover:text-[#e8eaf2]"
+                    className="p-1 text-[#666] hover:text-[#fafafa]"
                   >
                     <Edit2 className="h-4 w-4" />
                   </button>
                 </div>
               ) : (
-                <div className="flex items-start gap-2">
-                  <span className="text-[10px] text-[#666]/50 mt-0.5 self-start">
-                    {block.type === 'heading' ? 'H' : '¶'}
-                  </span>
-                  <div className="flex-1">
+                <div className="flex flex-col gap-2">
+                  <div className="relative group">
                     <div className="block-text">{block.text || ''}</div>
                     {block.text && vectors.some((v) => v.type === 'preserve') && (
                       <span className="preserve-badge">preserved</span>
                     )}
-                  </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingId(block.id);
-                        setEditText(block.text);
-                      }}
-                      className="p-1 text-[#8a8fa5] hover:text-[#e8eaf2]"
-                      title="Edit"
-                    >
-                      <Edit2 className="h-3 w-3" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteBlock(block.id);
-                      }}
-                      className="p-1 text-[#8a8fa5] hover:text-[#ff4d4f]"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {vectors.length > 0 && (
-                <div className="block-meta">
-                  {vectors.map((v) => {
-                    const icon =
-                      v.type === 'preserve'
-                        ? '🔒'
-                        : v.type === 'objection'
-                        ? '⚠️'
-                        : v.type === 'question'
-                        ? '❓'
-                        : v.type === 'alternative'
-                        ? '↗️'
-                        : v.type === 'reference'
-                        ? '📎'
-                        : '💭';
-                    return (
-                      <span
-                        key={v.id}
-                        className={`vector-chip ${v.type} flex items-center gap-1.5 cursor-default`}
-                        title={v.content}
-                      >
-                        <span>{icon}</span>
-                        <span className="truncate max-w-[140px]">{v.content}</span>
-                        {v.source && (
-                          <span
-                            className="text-[#666]/50 hover:text-[#e8eaf2] underline ml-1 cursor-pointer"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const src = v.source!;
-                              if (src.kind === 'url')
-                                window.open(src.value, '_blank');
-                            }}
-                            title="Open source"
-                          >
-                            <Link className="h-3 w-3 fill-current" />
-                          </span>
-                        )}
+                    {formatMenu === block.id && (
+                      <div className="absolute -top-10 right-0 z-20 bg-[#050505] border border-[#333] rounded p-2 shadow-[0_20px_40px_-10px_rgba(0,0,0,0.7)]">
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeVector(v.id);
-                          }}
-                          className="ml-1 p-0.5 text-[#666]/50 hover:text-[#e8eaf2]"
-                          title="Remove vector"
+                          onClick={() => { setFormatMenu(null); if(block.id) replaceBlock(block.id, `# ${block.text}`); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
-                          <span className="h-3 w-3" style={{ borderTop: '1px solid currentColor', transform: 'rotate(45deg)' }} />
+                          <Heading1 className="h-3 w-3 mr-1" /> Heading
                         </button>
-                      </span>
-                    );
-                  })}
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <List className="h-3 w-3 mr-1" /> List
+                        </button>
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <Quote className="h-3 w-3 mr-1" /> Quote
+                        </button>
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <Code className="h-3 w-3 mr-1" /> Code
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFormatMenu(formatMenu === block.id ? null : block.id);
+                      }}
+                      className="absolute -right-8 top-1 opacity-0 group-hover:opacity-100 p-1 text-[#666] hover:text-[#fafafa] transition-opacity"
+                      title="Format"
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-start gap-2">
+                    <span className="text-[10px] text-[#666]/50 mt-0.5 self-start">
+                      {block.type === 'heading' ? 'H' : '¶'}
+                    </span>
+                    <div className="flex-1" />
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingId(block.id);
+                          setEditText(block.text);
+                          setFormatMenu(null);
+                        }}
+                        className="p-1 text-[#666] hover:text-[#fafafa]"
+                        title="Edit"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteBlock(block.id);
+                        }}
+                        className="p-1 text-[#666] hover:text-[#ff4d4f]"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {vectors.length > 0 && (
+                    <div className="block-meta">
+                      {vectors.map((v) => {
+                        const Icon = VECTOR_ICONS[v.type] || Plus;
+                        return (
+                          <span
+                            key={v.id}
+                            className={`vector-chip ${v.type} flex items-center gap-1.5 cursor-default`}
+                            title={v.content}
+                          >
+                            <Icon className="h-3 w-3" />
+                            <span className="truncate max-w-[140px]">{VECTOR_LABELS[v.type]}</span>
+                            {v.source && (
+                              <span
+                                className="text-[#666]/50 hover:text-[#fafafa] underline ml-1 cursor-pointer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const src = v.source!;
+                                  if (src.kind === 'url')
+                                    window.open(src.value, '_blank');
+                                }}
+                                title="Open source"
+                              >
+                                <LinkIcon className="h-3 w-3 fill-current" />
+                              </span>
+                            )}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeVector(v.id);
+                              }}
+                              className="ml-1 p-0.5 text-[#666]/50 hover:text-[#fafafa]"
+                              title="Remove vector"
+                            >
+                              <span className="h-3 w-3" style={{ borderTop: '1px solid currentColor', transform: 'rotate(45deg)' }} />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -201,25 +290,28 @@ export function Document() {
       <div className="document-footer">
         <div className="vector-controls">
           {['thought', 'objection', 'question', 'alternative', 'reference', 'preserve'].map(
-            (type) => (
-              <button
-                key={type}
-                onClick={() => {
-                  if (!chat || !ui.selectedBlockId) return;
-                  attachVector(type as any, ui.selectedBlockId, '');
-                }}
-                className={`vector-btn ${ui.activeVectorType === type ? 'active' : ''}`}
-                title={type}
-              >
-                {type === 'preserve' ? '🔒' : type === 'objection' ? '⚠️' : type === 'question' ? '❓' : type === 'alternative' ? '↗️' : type === 'reference' ? '📎' : '💭'}
-                {type}
-              </button>
-            ),
+            (type) => {
+              const Icon = VECTOR_ICONS[type] || Plus;
+              return (
+                <button
+                  key={type}
+                  onClick={() => {
+                    if (!chat || !ui.selectedBlockId) return;
+                    attachVector(type as any, ui.selectedBlockId, '');
+                  }}
+                  className={`vector-btn ${ui.activeVectorType === type ? 'active' : ''}`}
+                  title={type}
+                >
+                  <Icon className="h-3 w-3" />
+                  {type}
+                </button>
+              );
+            },
           )}
         </div>
 
         <div className="attach-source">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a8fa5] block mb-2 font-mono">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-[#666] block mb-2 font-mono">
             Attach source
           </label>
           <input
@@ -239,7 +331,7 @@ export function Document() {
           Attach vector to selection
         </button>
         {!ui.selectedBlockId && (
-          <p className="text-[11px] text-[#8a8fa5]/60 font-mono">
+          <p className="text-[11px] text-[#666]/60 font-mono">
             Select a passage in the document first.
           </p>
         )}

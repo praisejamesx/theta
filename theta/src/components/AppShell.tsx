@@ -34,11 +34,7 @@ export default function AppShell() {
         }} />
       </div>
       <header className="app-header">
-        <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
-          <ThetaLogo size={26} />
-          <span className="logo-word">theta</span>
-        </div>
-        <div className="flex items-center gap-3">
+        <div className="header-left">
           <button
             className="btn-icon"
             onClick={() => setSidebarOpen((o) => !o)}
@@ -46,6 +42,12 @@ export default function AppShell() {
           >
             <Menu className="h-5 w-5" />
           </button>
+          <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
+            <ThetaLogo size={24} />
+            <span className="logo-word">theta</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
           <button
             className="btn-icon"
             onClick={openSettings}
