@@ -288,28 +288,6 @@ export function Document() {
       </div>
 
       <div className="document-footer">
-        <div className="vector-controls">
-          {['thought', 'objection', 'question', 'alternative', 'reference', 'preserve'].map(
-            (type) => {
-              const Icon = VECTOR_ICONS[type] || Plus;
-              return (
-                <button
-                  key={type}
-                  onClick={() => {
-                    if (!chat || !ui.selectedBlockId) return;
-                    attachVector(type as any, ui.selectedBlockId, '');
-                  }}
-                  className={`vector-btn ${ui.activeVectorType === type ? 'active' : ''}`}
-                  title={type}
-                >
-                  <Icon className="h-3 w-3" />
-                  {type}
-                </button>
-              );
-            },
-          )}
-        </div>
-
         <div className="attach-source">
           <label className="text-[10px] font-bold uppercase tracking-wider text-[#666] block mb-2 font-mono">
             Attach source

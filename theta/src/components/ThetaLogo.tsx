@@ -1,7 +1,7 @@
 import { SVGProps } from 'react';
 
 export function ThetaLogo(props: SVGProps<SVGSVGElement> & { size?: number }) {
-  const { size = 28, ...rest } = props;
+  const { size = 30, ...rest } = props;
   return (
     <svg
       width={size}
@@ -11,41 +11,44 @@ export function ThetaLogo(props: SVGProps<SVGSVGElement> & { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       {...rest}
     >
-      {/* Outer bowl - slightly imperfect, organic curve */}
+      {/* Handwritten bowl - variable width, imperfect calligraphic stroke */}
       <path
-        d="M 16 6
-           C 21 6, 26 10, 27 16
-           C 28 22, 23 28, 17 30
-           C 11 32, 6 28, 5 22
-           C 4 16, 8 10, 12 8
-           C 15 7, 16 6, 16 6 Z"
+        d="M 11 8
+           C 14 6, 19 5, 23 7
+           C 26 9, 28 13, 29 17
+           C 30 21, 28 25, 24 28
+           C 20 30, 15 30, 11 28
+           C 7 26, 5 22, 4 18
+           C 3 14, 5 10, 8 8
+           C 10 7, 11 8, 11 8 Z"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="2.4"
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
-        opacity="0.9"
+        opacity="1"
       />
-      {/* Curved middle stroke - calligraphic S-curve instead of straight line */}
+      {/* Handwritten cross stroke - sweeping calligraphic curve, tapered */}
       <path
-        d="M 8 16
-           C 11 14, 14 18, 16 16
-           C 18 14, 21 18, 24 16"
+        d="M 7 16
+           C 10 14, 14 18, 17 16
+           C 20 14, 24 18, 27 16"
         stroke="currentColor"
-        strokeWidth="2.6"
+        strokeWidth="2.8"
         strokeLinecap="round"
         fill="none"
         opacity="1"
       />
-      {/* Subtle inner accent curve */}
+      {/* Inner swirl - calligraphic flourish */}
       <path
         d="M 12 16
-           Q 14 15, 16 16"
+           Q 14 15, 16 16
+           Q 18 17, 17 16"
         stroke="currentColor"
-        strokeWidth="1.3"
+        strokeWidth="1.2"
         strokeLinecap="round"
         fill="none"
-        opacity="0.5"
+        opacity="0.45"
       />
     </svg>
   );
