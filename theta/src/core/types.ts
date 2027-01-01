@@ -77,6 +77,10 @@ export interface Message {
   content: string;
   createdAt: number;
   ops?: Op[]; // ops this message produced
+  /** streamed reasoning / thinking text, shown separately from the reply */
+  thinking?: string;
+  /** how long the model spent thinking, in ms */
+  thinkingMs?: number;
 }
 
 export interface Chat {

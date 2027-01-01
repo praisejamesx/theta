@@ -95,6 +95,8 @@ export interface AppState {
   addUserMessage: (content: string) => void;
   beginAssistantMessage: () => void;
   appendAssistantContent: (chunk: string) => void;
+  appendAssistantThinking: (chunk: string) => void;
+  setAssistantThinkingMs: (ms: number) => void;
   attachAssistantOps: (ops: Op[]) => void;
   addAssistantMessage: (content: string, ops?: Op[]) => void;
   setGenerating: (val: boolean) => void;
@@ -325,6 +327,48 @@ export const useStore = create<AppState>()(
         });
       },
 
+      appendAssistantThinking: (chunk) => {
+        if (!chunk) return;
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        set({
+          chats: chats.map((c) => {
+            if (c.id !== activeChatId) return c;
+            const msgs = [...(c.messages ?? [])];
+            let idx = -1;
+            for (let i = msgs.length - 1; i >= 0; i--) {
+              if (msgs[i].role === 'assistant') {
+                idx = i;
+                break;
+              }
+            }
+            if (idx === -1) return c;
+            msgs[idx] = { ...msgs[idx], thinking: (msgs[idx].thinking ?? '') + chunk };
+            return { ...withMessages(c), messages: msgs };
+          }),
+        });
+      },
+
+      setAssistantThinkingMs: (ms) => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        set({
+          chats: chats.map((c) => {
+            if (c.id !== activeChatId) return c;
+            const msgs = [...(c.messages ?? [])];
+            for (let i = msgs.length - 1; i >= 0; i--) {
+              if (msgs[i].role === 'assistant') {
+                if (msgs[i].thinking) {
+                  msgs[i] = { ...msgs[i], thinkingMs: Math.max(0, Math.round(ms)) };
+                }
+                break;
+              }
+            }
+            return { ...withMessages(c), messages: msgs };
+          }),
+        });
+      },
+
       attachAssistantOps: (ops) => {
         if (!ops.length) return;
         const { activeChatId, chats } = get();
@@ -397,10 +441,10 @@ export const useStore = create<AppState>()(
       setProviderConfig: (providerId, patch) => {
         let nextProviders: Record<string, ProviderConfig> = {};
         set((state) => {
-          nextProviders = {
-            ...state.ui.providers,
-            [providerId]: { ...state.ui.providers[providerId], ...patch },
-          };
+          const merged: ProviderConfig = { ...state.ui.providers[providerId], ...patch };
+          // a manually edited key is no longer "imported from …"
+          if ('apiKey' in patch && !('keySource' in patch)) delete merged.keySource;
+          nextProviders = { ...state.ui.providers, [providerId]: merged };
           return { ui: { ...state.ui, providers: nextProviders } };
         });
         if ('apiKey' in patch) {
@@ -574,6 +618,8 @@ export const useStoreActions = () =>
     addUserMessage: state.addUserMessage,
     beginAssistantMessage: state.beginAssistantMessage,
     appendAssistantContent: state.appendAssistantContent,
+    appendAssistantThinking: state.appendAssistantThinking,
+    setAssistantThinkingMs: state.setAssistantThinkingMs,
     attachAssistantOps: state.attachAssistantOps,
     addAssistantMessage: state.addAssistantMessage,
     setGenerating: state.setGenerating,

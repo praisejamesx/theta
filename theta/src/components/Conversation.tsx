@@ -2,14 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useMessages, useActiveChat, useUI } from '../core/store';
 import { ai } from '../core/ai';
 import {
+  PROVIDERS,
+  PROVIDER_GROUPS,
   getProvider,
   providerReadiness,
+  resolveBase,
   resolveModel,
   listModels,
   pickDefaultModel,
+  getCachedModels,
+  chatModels,
 } from '../core/providers';
+import { useStore } from '../core/store';
 import { ThetaLogo } from './ThetaLogo';
-import { ArrowUp, Square } from 'lucide-react';
+import {
+  ArrowUp,
+  Square,
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+} from 'lucide-react';
 import type { Message, Op } from '../core/types';
 
 const SUGGESTIONS = [
@@ -75,8 +88,237 @@ function renderMessage(content: string): React.ReactNode {
   });
 }
 
+function formatThoughtTime(ms?: number): string {
+  if (!ms || ms < 50) return '';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.round(ms / 1000)}s`;
+}
+
+function ThinkingBlock({
+  text,
+  ms,
+  live,
+  contentStarted,
+}: {
+  text: string;
+  ms?: number;
+  live: boolean;
+  contentStarted: boolean;
+}) {
+  const [open, setOpen] = useState(live && !contentStarted);
+  useEffect(() => {
+    if (live) setOpen(!contentStarted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, contentStarted]);
+  const label = live
+    ? contentStarted
+      ? 'thought'
+      : 'thinking…'
+    : ms
+      ? `thought for ${formatThoughtTime(ms)}`
+      : 'thinking';
+  return (
+    <div className={`msg-think ${live ? 'is-live' : ''}`}>
+      <button
+        type="button"
+        className="msg-think-head"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <Brain size={11} strokeWidth={1.8} />
+        <span>{label}</span>
+        {live && <span className="msg-think-pulse" />}
+        <ChevronRight size={11} strokeWidth={2} className={`msg-think-chev ${open ? 'open' : ''}`} />
+      </button>
+      {open && <div className="msg-think-body">{text}</div>}
+    </div>
+  );
+}
+
+/* Quick provider + model switcher, anchored to the header chip. */
+function ModelSwitcher({ onClose }: { onClose: () => void }) {
+  const ui = useUI();
+  const { setProvider, setProviderConfig, openSettings } = useStoreActions();
+  const provider = ui.provider;
+  const providerCfg = ui.providers[provider];
+  const def = getProvider(provider);
+  const readiness = providerReadiness(provider, providerCfg);
+  const key = (providerCfg?.apiKey ?? '').trim();
+  const canList = !!resolveBase(def, providerCfg) && (!!def.keyOptional || !!key);
+  const currentModel = (providerCfg?.model ?? '').trim();
+
+  const [models, setModels] = useState<string[]>(() => getCachedModels(provider, providerCfg));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setQuery('');
+    setError('');
+    const cached = getCachedModels(provider, providerCfg);
+    setModels(cached);
+    if (!canList) {
+      setLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setLoading(cached.length === 0);
+    (async () => {
+      try {
+        const list = await listModels(provider, providerCfg, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setModels(list);
+        setError('');
+        const cur = (useStore.getState().ui.providers[provider]?.model ?? '').trim();
+        if (list.length && (!cur || !list.includes(cur))) {
+          const next = pickDefaultModel(list);
+          if (next && next !== cur) setProviderConfig(provider, { model: next });
+        }
+      } catch (e) {
+        if (ctrl.signal.aborted) return;
+        if (!cached.length) setError(e instanceof Error ? e.message : 'could not load models');
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, providerCfg?.baseUrl, providerCfg?.apiKey, providerCfg?.wire, canList]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => searchRef.current?.focus(), 40);
+    return () => window.clearTimeout(t);
+  }, [provider]);
+
+  const list = chatModels(models);
+  const ranked = [...list].sort((a, b) => {
+    const af = /:free\b/.test(a) ? 0 : 1;
+    const bf = /:free\b/.test(b) ? 0 : 1;
+    if (af !== bf) return af - bf;
+    return a.localeCompare(b);
+  });
+  const q = query.trim().toLowerCase();
+  const filtered = (q ? ranked.filter((m) => m.toLowerCase().includes(q)) : ranked).slice(0, 200);
+
+  return (
+    <div className="model-pop" role="dialog" aria-label="switch provider or model">
+      <div className="model-pop-top">
+        <span className="model-pop-label">provider</span>
+        <select
+          className="model-pop-provider"
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+        >
+          {PROVIDER_GROUPS.map((g) => (
+            <optgroup key={g.key} label={g.label}>
+              {PROVIDERS.filter((p) => p.group === g.key).map((p) => {
+                const r = providerReadiness(p.id, ui.providers[p.id]);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                    {r.ready ? ' ✓' : ''}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
+      {canList ? (
+        <>
+          <input
+            ref={searchRef}
+            className="model-pop-search"
+            value={query}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={list.length ? `search ${list.length} models…` : 'search or type a model id…'}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const pick = filtered[0] || query.trim();
+                if (pick) {
+                  setProviderConfig(provider, { model: pick });
+                  onClose();
+                }
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+              }
+            }}
+          />
+          <div className="model-pop-list">
+            {loading && <div className="model-pop-note">loading models…</div>}
+            {!loading && error && <div className="model-pop-note err">{error}</div>}
+            {!loading && !error && filtered.length === 0 && (
+              <div className="model-pop-note">
+                {query.trim()
+                  ? `no match — press enter to use “${query.trim()}”`
+                  : 'no models listed — type a model id above'}
+              </div>
+            )}
+            {filtered.map((m) => (
+              <button
+                type="button"
+                key={m}
+                title={m}
+                className={`model-pop-option ${m === currentModel ? 'selected' : ''}`}
+                onClick={() => {
+                  setProviderConfig(provider, { model: m });
+                  onClose();
+                }}
+              >
+                <span className="model-pop-name">{m}</span>
+                {m === currentModel && <Check size={12} strokeWidth={2} />}
+              </button>
+            ))}
+          </div>
+          <div className="model-pop-foot">
+            {providerCfg?.keySource && (
+              <span className="model-pop-source">key from {providerCfg.keySource}</span>
+            )}
+            <button
+              type="button"
+              className="model-pop-settings"
+              onClick={() => {
+                onClose();
+                openSettings();
+              }}
+            >
+              provider settings →
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="model-pop-empty">
+          <div className="model-pop-note">
+            {readiness.missing === 'apiKey'
+              ? `${def.label} needs a key`
+              : 'set a base URL first'}
+          </div>
+          <button
+            type="button"
+            className="model-pop-settings"
+            onClick={() => {
+              onClose();
+              openSettings();
+            }}
+          >
+            connect provider →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Conversation() {
   const [input, setInput] = useState('');
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const messages = useMessages();
   const ui = useUI();
   const activeChat = useActiveChat();
@@ -84,6 +326,8 @@ export function Conversation() {
     addUserMessage,
     beginAssistantMessage,
     appendAssistantContent,
+    appendAssistantThinking,
+    setAssistantThinkingMs,
     attachAssistantOps,
     setGenerating,
     setAbortController,
@@ -101,11 +345,31 @@ export function Conversation() {
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const switcherWrapRef = useRef<HTMLDivElement>(null);
+  const thinkStartRef = useRef(0);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, ui.isGenerating]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (switcherWrapRef.current && !switcherWrapRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSwitcherOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [switcherOpen]);
 
   useEffect(() => {
     const el = taRef.current;
@@ -142,6 +406,7 @@ export function Conversation() {
     addUserMessage(text);
     beginAssistantMessage();
     setGenerating(true);
+    thinkStartRef.current = 0;
     const ctrl = new AbortController();
     setAbortController(ctrl);
 
@@ -153,7 +418,15 @@ export function Conversation() {
       config: cfg,
       onOp: (ops) => attachAssistantOps(ops),
       onContent: (chunk) => appendAssistantContent(chunk),
+      onThinking: (chunk) => {
+        if (!thinkStartRef.current) thinkStartRef.current = Date.now();
+        appendAssistantThinking(chunk);
+      },
       onComplete: () => {
+        if (thinkStartRef.current) {
+          setAssistantThinkingMs(Date.now() - thinkStartRef.current);
+          thinkStartRef.current = 0;
+        }
         setGenerating(false);
         setAbortController(null);
         void save();
@@ -182,14 +455,28 @@ export function Conversation() {
         </div>
         <div className="conv-head-right">
           {ui.isGenerating && <span className="conv-status busy">thinking</span>}
-          <button
-            type="button"
-            className={`conv-model ${readiness.ready ? '' : 'warn'}`}
-            onClick={openSettings}
-            title="change provider or model in settings"
-          >
-            {providerShort} · {activeModel || 'not set'}
-          </button>
+          <div className="conv-model-wrap" ref={switcherWrapRef}>
+            <button
+              type="button"
+              className={`conv-model ${readiness.ready ? '' : 'warn'}`}
+              onClick={() => {
+                if (!readiness.ready && readiness.missing !== 'model') {
+                  setSwitcherOpen(false);
+                  openSettings();
+                } else {
+                  setSwitcherOpen((v) => !v);
+                }
+              }}
+              title="switch provider or model"
+              aria-expanded={switcherOpen}
+            >
+              <span className="conv-model-text">
+                {providerShort} · {activeModel || 'not set'}
+              </span>
+              <ChevronDown size={11} strokeWidth={2} className="conv-model-chev" />
+            </button>
+            {switcherOpen && <ModelSwitcher onClose={() => setSwitcherOpen(false)} />}
+          </div>
         </div>
       </div>
 
@@ -219,21 +506,33 @@ export function Conversation() {
             </div>
           </div>
         ) : (
-          messages.map((m: Message) =>
-            m.role === 'user' ? (
-              <div key={m.id} className="msg msg-user">
-                <div className="msg-user-bubble">{m.content}</div>
-              </div>
-            ) : (
-              <div key={m.id} className="msg msg-assistant">
+          messages.map((m: Message, i: number) => {
+            if (m.role === 'user') {
+              return (
+                <div key={m.id} className="msg msg-user">
+                  <div className="msg-user-bubble">{m.content}</div>
+                </div>
+              );
+            }
+            const live = ui.isGenerating && i === messages.length - 1;
+            return (
+              <div key={m.id} className={`msg msg-assistant ${live ? 'is-live' : ''}`}>
                 <div className="msg-author">
                   <ThetaLogo size={13} />
                   <span>theta</span>
                 </div>
+                {m.thinking ? (
+                  <ThinkingBlock
+                    text={m.thinking}
+                    ms={m.thinkingMs}
+                    live={live}
+                    contentStarted={!!m.content}
+                  />
+                ) : null}
                 <div className="msg-body">
                   {m.content ? (
                     renderMessage(m.content)
-                  ) : ui.isGenerating ? (
+                  ) : live ? (
                     <span className="typing">
                       <span />
                       <span />
@@ -253,8 +552,8 @@ export function Conversation() {
                   </div>
                 )}
               </div>
-            ),
-          )
+            );
+          })
         )}
       </div>
 

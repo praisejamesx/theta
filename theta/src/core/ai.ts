@@ -7,6 +7,7 @@ import {
   resolveModel,
   apiErrorText,
   providerFetch,
+  markKeyVerified,
   type ProviderConfig,
 } from './providers';
 
@@ -18,6 +19,8 @@ export interface AIContext {
   config: ProviderConfig | undefined;
   onOp: (ops: Op[]) => void;
   onContent: (text: string) => void;
+  /** streamed reasoning/thinking deltas (when the model exposes them) */
+  onThinking?: (text: string) => void;
   onComplete: () => void;
   onError: (err: string) => void;
 }
@@ -379,6 +382,9 @@ export class AIService {
         shown = target;
       }
     };
+    const think = (text?: string) => {
+      if (text) ctx.onThinking?.(text);
+    };
 
     let res: Response;
     if (wire === 'openai') {
@@ -438,6 +444,8 @@ export class AIService {
       ctx.onError(`${def.label}: ${apiErrorText(res.status, await res.text())}`);
       return;
     }
+    // a successful response proves the key works — remember it so future visits skip verification
+    if (key) void markKeyVerified(ctx.providerId, cfg);
 
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
 
@@ -458,16 +466,26 @@ export class AIService {
       }
       let text = '';
       if (wire === 'openai') {
-        text = j?.choices?.[0]?.message?.content ?? j?.choices?.[0]?.text ?? '';
+        const msg = j?.choices?.[0]?.message;
+        const th = msg?.reasoning_content ?? msg?.reasoning ?? msg?.thinking;
+        if (typeof th === 'string') think(th);
+        text = msg?.content ?? j?.choices?.[0]?.text ?? '';
       } else if (wire === 'anthropic') {
-        text = (j?.content ?? [])
-          .map((c: any) => (c?.type === 'text' ? c.text ?? '' : ''))
+        const parts: any[] = j?.content ?? [];
+        think(
+          parts
+            .filter((c) => c?.type === 'thinking')
+            .map((c) => c?.thinking ?? '')
+            .join(''),
+        );
+        text = parts
+          .map((c) => (c?.type === 'text' ? c.text ?? '' : ''))
           .join('');
       } else {
-        text = (j?.candidates?.[0]?.content?.parts ?? [])
-          .filter((p: any) => !p?.thought)
-          .map((p: any) => p?.text ?? '')
-          .join('');
+        for (const p of j?.candidates?.[0]?.content?.parts ?? []) {
+          if (p?.thought) think(typeof p.text === 'string' ? p.text : '');
+          else if (typeof p?.text === 'string') text += p.text;
+        }
       }
       push(text);
     } else {
@@ -486,9 +504,15 @@ export class AIService {
             throw new Error(`${def.label}: ${String(msg).slice(0, 300)}`);
           }
           const delta = evt?.choices?.[0]?.delta ?? evt?.choices?.[0]?.message;
-          if (delta && typeof delta.content === 'string' && delta.content) push(delta.content);
+          if (delta) {
+            const th = delta.reasoning_content ?? delta.reasoning ?? delta.thinking;
+            if (typeof th === 'string' && th) think(th);
+            if (typeof delta.content === 'string' && delta.content) push(delta.content);
+          }
         } else if (wire === 'anthropic') {
-          if (evt?.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
+          if (evt?.type === 'content_block_delta' && evt.delta?.type === 'thinking_delta') {
+            think(evt.delta.thinking ?? evt.delta.text ?? '');
+          } else if (evt?.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
             push(evt.delta.text ?? '');
           } else if (evt?.type === 'error') {
             throw new Error(`${def.label}: ${evt.error?.message ?? 'stream error'}`);
@@ -499,7 +523,12 @@ export class AIService {
           }
           const parts = evt?.candidates?.[0]?.content?.parts ?? [];
           for (const p of parts) {
-            if (p && !p.thought && typeof p.text === 'string') push(p.text);
+            if (!p) continue;
+            if (p.thought) {
+              if (typeof p.text === 'string') think(p.text);
+            } else if (typeof p.text === 'string') {
+              push(p.text);
+            }
           }
         }
       });

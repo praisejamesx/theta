@@ -10,12 +10,16 @@ import {
   providerWire,
   resolveBase,
   resolveModel,
-  connectProvider,
+  getCachedModels,
+  isKeyVerified,
+  listModels,
+  verifyProviderKey,
   chatModels,
   pickDefaultModel,
   type ProviderConfig,
   type Wire,
 } from './core/providers';
+import { autoImportLocalCredentials } from './core/localAuth';
 
 export default function App() {
   const { load, closeSettings, hydrateSecrets } = useStoreActions();
@@ -27,7 +31,11 @@ export default function App() {
     if (!s.activeChatId || s.chats.length === 0) {
       s.createChat();
     }
-    void hydrateSecrets();
+    void (async () => {
+      await hydrateSecrets();
+      // pick up keys already on this machine (opencode, env vars) and warm the model cache
+      await autoImportLocalCredentials().catch(() => {});
+    })();
     void load();
   }, [load, hydrateSecrets]);
 
@@ -172,6 +180,9 @@ function SettingsOverlay() {
   const [models, setModels] = useState<string[]>([]);
   const [conn, setConn] = useState<'idle' | 'checking' | 'connected' | 'error'>('idle');
   const [connError, setConnError] = useState('');
+  const [verified, setVerified] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyNote, setVerifyNote] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [nonce, setNonce] = useState(0);
   const reqRef = useRef(0);
@@ -187,41 +198,126 @@ function SettingsOverlay() {
     setModels([]);
     setConn('idle');
     setConnError('');
+    setVerified(false);
+    setVerifying(false);
+    setVerifyNote('');
     setShowKey(false);
   }, [provider]);
 
-  // auto-connect: whenever key / base URL / wire changes, verify and list models
+  // auto-connect: instant from cache when possible; key verification never blocks
   const sig = `${provider}|${wire}|${base}|${key}|${nonce}`;
   useEffect(() => {
     if (!canCheck) {
       setConn('idle');
       setConnError('');
       setModels([]);
+      setVerified(false);
+      setVerifying(false);
+      setVerifyNote('');
       return;
     }
     const req = ++reqRef.current;
-    setConn('checking');
+    const ctrl = new AbortController();
+    const cfgNow = useStore.getState().ui.providers[provider] ?? {};
+    const cached = getCachedModels(provider, cfgNow);
     setConnError('');
+    setVerifyNote('');
+    setVerified(false);
+    setVerifying(false);
+    if (cached.length) {
+      setModels(cached);
+      setConn('connected');
+    } else {
+      setModels([]);
+      setConn('checking');
+    }
+
     const timer = window.setTimeout(async () => {
       try {
-        const list = await connectProvider(provider, useStore.getState().ui.providers[provider]);
-        if (req !== reqRef.current) return;
-        setModels(list);
-        setConn('connected');
-        // auto-pick a conversational model if none is chosen or the saved one is gone
-        const cur = (useStore.getState().ui.providers[provider]?.model ?? '').trim();
-        if (list.length && (!cur || !list.includes(cur))) {
-          const next = pickDefaultModel(list);
-          if (next && next !== cur) setProviderConfig(provider, { model: next });
+        const seen = await isKeyVerified(provider, cfgNow);
+        if (req !== reqRef.current || ctrl.signal.aborted) return;
+        if (seen) setVerified(true);
+
+        // 1. Live model list (instant cache already shown above).
+        let list: string[] | null = null;
+        try {
+          list = await listModels(provider, cfgNow, ctrl.signal);
+        } catch (e) {
+          if (req !== reqRef.current || ctrl.signal.aborted) return;
+          if (!cached.length) {
+            setModels([]);
+            setConn('error');
+            setConnError(e instanceof Error ? e.message : 'connection failed');
+            return;
+          }
+          // stale cache is still usable; keep going (verification is what matters)
+        }
+        if (req !== reqRef.current || ctrl.signal.aborted) return;
+        if (list) {
+          setModels(list);
+          setConn('connected');
+          // auto-pick a conversational model if none is chosen or the saved one is gone
+          const cur = (useStore.getState().ui.providers[provider]?.model ?? '').trim();
+          if (list.length && (!cur || !list.includes(cur))) {
+            const next = pickDefaultModel(list);
+            if (next && next !== cur) setProviderConfig(provider, { model: next });
+          }
+        }
+        if (!def.verifyKey) {
+          setVerifying(false);
+          return;
+        }
+        if (seen) {
+          // already verified this exact key + endpoint before: no ping needed
+          setVerified(true);
+          return;
+        }
+
+        // 2. Fresh/changed key: verify in the background with a timeout.
+        setVerifying(true);
+        const vctrl = new AbortController();
+        const onOuterAbort = () => vctrl.abort();
+        ctrl.signal.addEventListener('abort', onOuterAbort, { once: true });
+        try {
+          const outcome = await verifyProviderKey(
+            provider,
+            cfgNow,
+            list ?? cached,
+            vctrl.signal,
+          );
+          if (req !== reqRef.current || ctrl.signal.aborted) return;
+          if (outcome.status === 'ok') {
+            setVerified(true);
+            setVerifyNote('');
+          } else {
+            setVerifyNote(outcome.message);
+          }
+        } catch (e) {
+          if (req !== reqRef.current || ctrl.signal.aborted) return;
+          const status = (e as { status?: number })?.status;
+          if (status === 401 || status === 403) {
+            setConn('error');
+            setConnError(e instanceof Error ? e.message : 'invalid API key');
+            setVerified(false);
+          } else {
+            setVerifyNote(e instanceof Error ? e.message : 'could not verify key');
+          }
+        } finally {
+          ctrl.signal.removeEventListener('abort', onOuterAbort);
+          if (req === reqRef.current) setVerifying(false);
         }
       } catch (e) {
-        if (req !== reqRef.current) return;
+        if (req !== reqRef.current || ctrl.signal.aborted) return;
         setModels([]);
         setConn('error');
         setConnError(e instanceof Error ? e.message : 'connection failed');
       }
-    }, 600);
-    return () => window.clearTimeout(timer);
+    }, cached.length ? 120 : 480);
+
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, canCheck]);
 
@@ -238,8 +334,8 @@ function SettingsOverlay() {
       : 'paste your key to connect — models load automatically'
     : conn === 'connected'
       ? models.length
-        ? `connected${def.verifyKey ? ' — key verified' : ''} — ${chatModels(models).length} chat models available${model ? ` · using ${model}` : ''}`
-        : `connected${def.verifyKey ? ' — key verified' : ''} — no models listed, type a model id below`
+        ? `connected${verified ? ' — key verified' : ''} — ${chatModels(models).length} chat models available${model ? ` · using ${model}` : ''}`
+        : `connected${verified ? ' — key verified' : ''} — no models listed, type a model id below`
       : conn === 'error'
         ? connError
         : 'connecting…';
@@ -256,8 +352,9 @@ function SettingsOverlay() {
           <div>
             <h2 className="settings-title">settings</h2>
             <p className="settings-sub">
-              bring your own key or endpoint — encrypted on this device and sent nowhere except
-              the provider you choose.
+              bring your own key or endpoint — keys already set up in opencode or your environment
+              are imported automatically; everything is encrypted on this device and sent nowhere
+              except the provider you choose.
             </p>
           </div>
           <button className="icon-btn" onClick={closeSettings} title="Close">
@@ -311,10 +408,19 @@ function SettingsOverlay() {
                   onClick={() => setNonce((n) => n + 1)}
                   title="recheck connection"
                 >
-                  <RefreshCw size={11} strokeWidth={1.75} className={conn === 'checking' ? 'spin' : ''} />
+                  <RefreshCw
+                    size={11}
+                    strokeWidth={1.75}
+                    className={conn === 'checking' || verifying ? 'spin' : ''}
+                  />
                 </button>
               )}
             </div>
+            {conn === 'connected' && (verifying || verifyNote) && (
+              <div className="conn-note">
+                {verifying ? 'checking key in the background — you can keep going' : verifyNote}
+              </div>
+            )}
 
             {def.customWire && (
               <div className="settings-field">
@@ -333,7 +439,10 @@ function SettingsOverlay() {
 
             <div className="settings-field">
               <label className="settings-label">
-                api key {def.keyOptional ? '— optional' : ''} — stored on this device only
+                api key {def.keyOptional ? '— optional' : ''} —{' '}
+                {cfg.keySource
+                  ? `imported from ${cfg.keySource} · encrypted on this device`
+                  : 'stored encrypted on this device only'}
               </label>
               <div className="settings-key-row">
                 <input
