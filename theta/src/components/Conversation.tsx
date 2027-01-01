@@ -6,7 +6,7 @@ import {
   useUI,
 } from '../core/store';
 import { ai } from '../core/ai';
-import { Send, StopCircle, Paperclip } from 'lucide-react';
+import { Send, StopCircle } from 'lucide-react';
 
 export function Conversation() {
   const [input, setInput] = useState('');
@@ -73,6 +73,9 @@ export function Conversation() {
             key={m.id}
             className={`message ${m.role === 'user' ? 'message.user' : 'message.ai'}`}
           >
+            <div className="message-meta">
+              {m.role === 'user' ? 'USER' : 'THETA'} &nbsp;·&nbsp; {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </div>
             <div className="message-content">{m.content}</div>
             {m.role === 'assistant' && m.ops && m.ops.length > 0 && (
               <div className="message-ops">
@@ -89,7 +92,7 @@ export function Conversation() {
               <span className="dot"></span>
               <span className="dot"></span>
               <span className="dot"></span>
-              Thinking / drafting…
+              Drafting…
             </div>
           </div>
         )}
@@ -100,7 +103,7 @@ export function Conversation() {
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Say what you think — or select a passage first to direct me precisely…"
+            placeholder="Say what you think…"
             className="message-input"
             rows={1}
             onKeyDown={(e) => {

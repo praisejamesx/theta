@@ -3,134 +3,144 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>θ — Theta. Precision in developing ideas.</title>
+  <title>θ — Theta. Precision of interaction.</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="header">
-    <div class="container">
-      <div class="logo">θ</div>
-      <nav class="nav">
-        <a href="#what">What θ is</a>
-        <a href="#how">How it works</a>
-        <a href="#download">Download</a>
-      </nav>
-    </div>
-  </header>
+  <div class="tech-grid">
+    <header class="header">
+      <div class="container">
+        <div class="logo">
+          <div class="logo-mark">θ</div>
+          <div class="logo-word">theta</div>
+        </div>
+        <nav class="nav">
+          <a href="#what" class="nav-link">What θ is</a>
+          <a href="#how" class="nav-link">How it works</a>
+          <a href="#download" class="nav-link">Download</a>
+        </nav>
+      </div>
+    </header>
 
-  <section class="hero">
-    <div class="container hero-grid">
-      <div class="hero-copy">
-        <p class="kicker">A chat-native environment for developing thought into finished work.</p>
-        <h1>Precision of interaction.<br />The document is the work in progress.</h1>
-        <p class="lead">
-          θ lets you address individual sentences, attach independent context
-          (vectors) to any passage, and direct the AI at the level of ideas —
-          not just broad prompts.
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="kicker">A chat-native environment for developing thought into finished work.</p>
+          <h1>Precision of interaction.<br/><span class="accent">The document is the work in progress.</span></h1>
+          <p class="lead">
+            θ lets you address individual sentences, attach independent context
+            (vectors) to any passage, and direct the AI at the level of ideas —
+            not just broad prompts.
+          </p>
+          <div class="hero-actions">
+            <a href="#download" class="btn btn-primary">Download for desktop</a>
+            <a href="#what" class="btn btn-outline">Try the web preview</a>
+          </div>
+        </div>
+        <div class="hero-preview">
+          <div class="preview-frame">
+            <div class="preview-sidebar">Works · Essay on attention · Draft proposal</div>
+            <div class="preview-main">
+              <div class="meta">USER · 14:32</div>
+              <div class="msg user">I object to this sentence — it overclaims.</div>
+              <div class="meta">THETA · 14:32</div>
+              <div class="msg ai">Understood. I'll leave it as-is and investigate the objection rather than rewrite it.</div>
+            </div>
+            <div class="preview-doc">
+              <div class="doc-block preserved">The original sentence stays untouched.</div>
+              <div class="chip objection">⚠️ Objection</div>
+              <div class="doc-block">Alternative formulation drafted below.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="what" class="section">
+      <div class="container">
+        <h2 class="section-title">What θ is</h2>
+        <p class="section-intro">
+          θ (Theta) is minimal, chat-native software where a person and an AI
+          develop a piece of work together. Conversation, composition, context,
+          and precise user direction in one continuous workspace.
         </p>
-        <div class="hero-actions">
-          <a href="#download" class="btn btn-primary">Download for desktop</a>
-          <a href="#what" class="btn btn-outline">Try the web preview</a>
-        </div>
-      </div>
-      <div class="hero-preview">
-        <div class="preview-frame">
-          <div class="preview-sidebar">Works · Essay on attention · Draft proposal</div>
-          <div class="preview-main">
-            <div class="msg user">I object to this sentence — it overclaims.</div>
-            <div class="msg ai">Understood. I'll leave it as-is and investigate the objection rather than rewrite it.</div>
+        <div class="grid grid-3">
+          <div class="card">
+            <h3>The work in progress</h3>
+            <p>A single, evolving document — not a transcript, not a library. The AI edits through structured operations (insert, replace, delete, move, preserve), never blind rewrites.</p>
           </div>
-          <div class="preview-doc">
-            <div class="doc-block preserved">The original sentence stays untouched.</div>
-            <div class="chip objection">⚠️ Objection</div>
-            <div class="doc-block">Alternative formulation drafted below.</div>
+          <div class="card">
+            <h3>Vectors</h3>
+            <p>Attach independent context to any passage: an objection, a question, an alternative, a reference, a file, or a URL. One passage can carry many vectors, each with its own purpose.</p>
+          </div>
+          <div class="card">
+            <h3>You stay in control</h3>
+            <p>Interrupt generation, redirect mid-process, preserve sections while changing others, branch alternatives, and return to earlier directions. Your intent governs the AI.</p>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="what" class="section">
-    <div class="container">
-      <h2 class="section-title">What θ is</h2>
-      <p class="section-intro">
-        θ (Theta) is minimal, chat-native software where a person and an AI
-        develop a piece of work together. Conversation, composition, context,
-        and precise user direction in one continuous workspace.
-      </p>
-      <div class="grid grid-3">
-        <div class="card">
-          <h3>The work in progress</h3>
-          <p>A single, evolving document — not a transcript, not a library. The AI edits through structured operations (insert, replace, delete, move, preserve), never blind rewrites.</p>
-        </div>
-        <div class="card">
-          <h3>Vectors</h3>
-          <p>Attach independent context to any passage: an objection, a question, an alternative, a reference, a file, or a URL. One passage can carry many vectors, each with its own purpose.</p>
-        </div>
-        <div class="card">
-          <h3>You stay in control</h3>
-          <p>Interrupt generation, redirect mid-process, preserve sections while changing others, branch alternatives, and return to earlier directions. Your intent governs the AI.</p>
+    <section id="how" class="section bg-dark">
+      <div class="container">
+        <h2 class="section-title">How it works</h2>
+        <div class="steps">
+          <div class="step">
+            <div class="step-num">1</div>
+            <h3>Select a passage</h3>
+            <p>Click any sentence in the conversation or working document.</p>
+          </div>
+          <div class="step">
+            <div class="step-num">2</div>
+            <h3>Attach a vector</h3>
+            <p>Preserve it, object to it, question it, explore an alternative, or attach a source/URL.</p>
+          </div>
+          <div class="step">
+            <div class="step-num">3</div>
+            <h3>Direct the AI</h3>
+            <p>The AI sees that passage and its vectors as context — and makes precise, reversible edits rather than rewriting everything.</p>
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="how" class="section bg-mist">
-    <div class="container">
-      <h2 class="section-title">How it works</h2>
-      <div class="steps">
-        <div class="step">
-          <div class="step-num">1</div>
-          <h3>Select a passage</h3>
-          <p>Click any sentence in the conversation or working document.</p>
+    <section id="download" class="section">
+      <div class="container">
+        <h2 class="section-title">Download</h2>
+        <p class="section-intro">
+          Desktop app — light, fast, local-first. Web preview coming soon.
+          Mobile later.
+        </p>
+        <div class="download-grid">
+          <div class="card download-card">
+            <h3>macOS / Windows</h3>
+            <p class="text-muted">Tauri desktop app. BYO API key or use mock mode.</p>
+            <a href="#" class="btn btn-primary mt-3 block text-center">Download θ (coming soon)</a>
+          </div>
+          <div class="card download-card">
+            <h3>Web preview</h3>
+            <p class="text-muted">Static landing. Full web app builds from the same code.</p>
+            <a href="#" class="btn btn-outline mt-3 block text-center">Open web preview</a>
+          </div>
         </div>
-        <div class="step">
-          <div class="step-num">2</div>
-          <h3>Attach a vector</h3>
-          <p>Preserve it, object to it, question it, explore an alternative, or attach a source/URL.</p>
-        </div>
-        <div class="step">
-          <div class="step-num">3</div>
-          <h3>Direct the AI</h3>
-          <p>The AI sees that passage and its vectors as context — and makes precise, reversible edits rather than rewriting everything.</p>
+        <div class="note">
+          θ does not train custom models. Your data is yours — export, delete,
+          or take it anywhere. Bring your own API key to avoid subsidising
+          inference.
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section id="download" class="section">
-    <div class="container">
-      <h2 class="section-title">Download</h2>
-      <p class="section-intro">
-        Desktop app (Tauri) — light, fast, local-first. Web preview coming
-        soon. Mobile later.
-      </p>
-      <div class="download-grid">
-        <div class="card download-card">
-          <h3>macOS / Windows</h3>
-          <p class="text-slate">Tauri desktop app. BYO API key or use mock mode.</p>
-          <a href="#" class="btn btn-primary mt-3 block text-center">Download θ (coming soon)</a>
+    <footer class="footer">
+      <div class="container">
+        <div class="logo">
+          <div class="logo-mark">θ</div>
+          <div class="logo-word">theta</div>
         </div>
-        <div class="card download-card">
-          <h3>Web preview</h3>
-          <p class="text-slate">Static landing. Full web app builds from the same code.</p>
-          <a href="#" class="btn btn-outline mt-3 block text-center">Open web preview</a>
-        </div>
+        <p class="text-muted text-xs">Theta v0.1.0 — prototype. Built to be refined autotelically.</p>
       </div>
-      <div class="note">
-        θ does not train custom models. Your data is yours — export, delete,
-        or take it anywhere. Bring your own API key to avoid subsidising
-        inference.
-      </div>
-    </div>
-  </section>
-
-  <footer class="footer">
-    <div class="container">
-      <div class="logo">θ</div>
-      <p class="text-slate text-xs">Theta v0.1.0 — prototype. Built to be refined autotelically.</p>
-    </div>
-  </footer>
+    </footer>
+  </div>
 
   <script src="script.js"></script>
 </body>

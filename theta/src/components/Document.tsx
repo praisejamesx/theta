@@ -55,7 +55,7 @@ export function Document() {
       <div className="document-scroll">
         {chat.blocks.length === 0 && (
           <div className="document-empty">
-            Empty document — start writing or paste something in.
+            Empty document — start writing here.
           </div>
         )}
         {chat.blocks.map((block) => {
@@ -94,19 +94,19 @@ export function Document() {
                       }
                       if (e.key === 'Escape') setEditingId(null);
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 border border-line rounded bg-white text-ink text-sm focus:outline-none focus:border-ink"
+                    className="w-full min-h-[44px] px-3 py-2 border border-[#333] rounded bg-[#0d0d14] text-[#e8eaf2] text-sm focus:outline-none focus:border-[#00d4ff]"
                     autoFocus
                   />
                   <button
                     onClick={() => setEditingId(null)}
-                    className="p-1 text-slate hover:text-ink"
+                    className="p-1 text-[#8a8fa5] hover:text-[#e8eaf2]"
                   >
                     <Edit2 className="h-4 w-4" />
                   </button>
                 </div>
               ) : (
                 <div className="flex items-start gap-2">
-                  <span className="text-[10px] text-slate/40 mt-0.5 self-start">
+                  <span className="text-[10px] text-[#666]/50 mt-0.5 self-start">
                     {block.type === 'heading' ? 'H' : '¶'}
                   </span>
                   <div className="flex-1">
@@ -122,7 +122,7 @@ export function Document() {
                         setEditingId(block.id);
                         setEditText(block.text);
                       }}
-                      className="p-1 text-slate hover:text-ink"
+                      className="p-1 text-[#8a8fa5] hover:text-[#e8eaf2]"
                       title="Edit"
                     >
                       <Edit2 className="h-3 w-3" />
@@ -132,7 +132,7 @@ export function Document() {
                         e.stopPropagation();
                         deleteBlock(block.id);
                       }}
-                      className="p-1 text-slate hover:text-red-600"
+                      className="p-1 text-[#8a8fa5] hover:text-[#ff4d4f]"
                       title="Delete"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -166,7 +166,7 @@ export function Document() {
                         <span className="truncate max-w-[140px]">{v.content}</span>
                         {v.source && (
                           <span
-                            className="text-slate/40 hover:text-ink underline ml-1 cursor-pointer"
+                            className="text-[#666]/50 hover:text-[#e8eaf2] underline ml-1 cursor-pointer"
                             onClick={(e) => {
                               e.stopPropagation();
                               const src = v.source!;
@@ -183,7 +183,7 @@ export function Document() {
                             e.stopPropagation();
                             removeVector(v.id);
                           }}
-                          className="ml-1 p-0.5 text-slate/40 hover:text-ink"
+                          className="ml-1 p-0.5 text-[#666]/50 hover:text-[#e8eaf2]"
                           title="Remove vector"
                         >
                           <span className="h-3 w-3" style={{ borderTop: '1px solid currentColor', transform: 'rotate(45deg)' }} />
@@ -219,7 +219,7 @@ export function Document() {
         </div>
 
         <div className="attach-source">
-          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate block mb-1">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a8fa5] block mb-2 font-mono">
             Attach source
           </label>
           <input
@@ -239,7 +239,7 @@ export function Document() {
           Attach vector to selection
         </button>
         {!ui.selectedBlockId && (
-          <p className="text-[11px] text-slate/60">
+          <p className="text-[11px] text-[#8a8fa5]/60 font-mono">
             Select a passage in the document first.
           </p>
         )}

@@ -1,0 +1,9 @@
+[target.x86_64-pc-windows-msvc]
+linker = "C:/Users/PRAISE/.rustup/toolchains/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
+rustflags = ["-C", "link-arg=-flink"]
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0

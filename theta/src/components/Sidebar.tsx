@@ -14,6 +14,10 @@ export function Sidebar() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="sidebar-header">
+        works
+      </div>
+
       <div className="sidebar-search">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate/50" />
         <input
@@ -34,7 +38,7 @@ export function Sidebar() {
 
       <div className="sidebar-list">
         {filtered.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[11px] text-slate uppercase tracking-wider">
+          <div className="px-4 py-8 text-center text-[10px] text-slate uppercase tracking-wider font-mono">
             No works
           </div>
         ) : (
@@ -51,7 +55,7 @@ export function Sidebar() {
                   e.stopPropagation();
                   deleteActiveChat();
                 }}
-                className="p-1 text-slate/40 hover:text-ink opacity-0 group-hover:opacity-100"
+                className="p-1 text-slate/40 hover:text-red-500 opacity-0 group-hover:opacity-100"
                 title="Delete"
               >
                 <span className="h-3 w-3" style={{ borderTop: '1px solid currentColor', transform: 'rotate(45deg)' }} />
@@ -62,7 +66,7 @@ export function Sidebar() {
       </div>
 
       <div className="app-footer">
-        θ v0.1.0 — prototype
+        theta v0.1.0
       </div>
     </div>
   );

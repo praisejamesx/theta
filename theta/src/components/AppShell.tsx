@@ -11,13 +11,13 @@ export default function AppShell() {
   const { openSettings } = useStoreActions();
 
   return (
-    <div className="app">
+    <div className="app tech-grid">
       <header className="app-header">
         <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
-          <ThetaLogo size={24} />
+          <ThetaLogo size={26} />
           <span className="logo-word">theta</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <button
             className="btn-icon"
             onClick={() => setSidebarOpen((o) => !o)}

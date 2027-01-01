@@ -1,52 +1,51 @@
 import { SVGProps } from 'react';
 
-/**
- * Stylistic theta: a small, calligraphic θ with a curvy, variable-width
- * line sweeping through it — hand-drawn feel, not a rigid geometric O.
- */
 export function ThetaLogo(props: SVGProps<SVGSVGElement> & { size?: number }) {
-  const { size = 40, ...rest } = props;
+  const { size = 32, ...rest } = props;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 40 40"
+      viewBox="0 0 32 32"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       {...rest}
     >
-      {/* Outer bowl — slightly irregular, like a hand-drawn O */}
+      <defs>
+        <linearGradient id="thetaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#00d4ff" />
+          <stop offset="100%" stopColor="#00d9a5" />
+        </linearGradient>
+      </defs>
       <path
-        d="M 20 6
-           C 26 6, 32 11, 34 18
-           C 35 25, 30 32, 23 34
-           C 16 36, 9 31, 7 23
-           C 6 16, 10 10, 16 8
-           C 19 7, 20 6, 20 6 Z"
-        stroke="currentColor"
-        strokeWidth="2.6"
+        d="M 16 6
+           C 21 6, 26 10, 27 16
+           C 28 22, 23 28, 17 30
+           C 11 32, 6 28, 5 22
+           C 4 16, 8 10, 12 8
+           C 15 7, 16 6, 16 6 Z"
+        stroke="url(#thetaGrad)"
+        strokeWidth="2.2"
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
         opacity="0.95"
       />
-      {/* The cross-stroke — curvy, calligraphic, tapering at ends */}
       <path
-        d="M 9 20
-           C 12 18, 16 22, 20 20
-           C 24 18, 28 22, 31 20"
-        stroke="currentColor"
-        strokeWidth="3"
+        d="M 9 16
+           C 11 15, 14 17, 16 16
+           C 18 15, 21 17, 23 16"
+        stroke="url(#thetaGrad)"
+        strokeWidth="2.8"
         strokeLinecap="round"
         fill="none"
         opacity="1"
       />
-      {/* Inner swirl for calligraphic character */}
       <path
-        d="M 14 20
-           C 16 19, 18 21, 20 20"
-        stroke="currentColor"
-        strokeWidth="1.6"
+        d="M 12 16
+           C 13 15.5, 15 16.5, 16 16"
+        stroke="url(#thetaGrad)"
+        strokeWidth="1.4"
         strokeLinecap="round"
         fill="none"
         opacity="0.45"

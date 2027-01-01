@@ -10,7 +10,7 @@ export default function App() {
   }, [load]);
 
   return (
-    <div className="app">
+    <div className="app tech-grid">
       {settingsOpen ? (
         <div className="settings-panel">
           <div className="settings-card">
@@ -18,7 +18,7 @@ export default function App() {
             <SettingsForm />
             <button
               onClick={closeSettings}
-              className="mt-4 text-sm text-slate underline"
+              className="mt-4 text-sm text-[#8a8fa5] underline font-mono"
             >
               Done
             </button>
@@ -73,7 +73,7 @@ function SettingsForm() {
           Your key never leaves your machine. θ does not train on your data.
         </p>
       </div>
-      <div className="settings-hint">
+      <div className="settings-hint font-mono">
         θ does not train custom models. Your data is yours — export, delete,
         or take it anywhere.
       </div>
