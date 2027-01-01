@@ -25,8 +25,10 @@ import {
   invertOp,
   normalizeBlockType,
   newId,
+  newUuid,
 } from './ops';
 import { saveChat, loadChat, listChats, deleteChat as deleteChatPersisted } from './persistence';
+import { docHash } from './docId';
 import type { ProviderConfig } from './providers';
 import { loadSecrets, saveSecrets } from './vault';
 
@@ -55,6 +57,28 @@ function activeChatOf(state: { chats: Chat[]; activeChatId: ChatId | null }): Ch
   return state.chats.find((c) => c.id === state.activeChatId) ?? null;
 }
 
+function syncDocHash(chat: Chat | null): void {
+  if (!chat?.uid) return;
+  const want = docHash(chat.uid);
+  try {
+    if (typeof location !== 'undefined' && location.hash !== want) {
+      history.replaceState(null, '', want);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** A blank "untitled" document with nothing in it yet. */
+function isPristineChat(c: Chat): boolean {
+  return (
+    c.blocks.length === 0 &&
+    c.vectors.length === 0 &&
+    (c.messages?.length ?? 0) === 0 &&
+    (!c.title || c.title === 'untitled')
+  );
+}
+
 export interface AppState {
   chats: Chat[];
   activeChatId: ChatId | null;
@@ -64,6 +88,9 @@ export interface AppState {
   createChat: (title?: string) => Chat;
   setActiveChat: (id: ChatId | null) => void;
   deleteChat: (id: ChatId) => void;
+  restoreChat: (id: ChatId) => void;
+  deleteChatForever: (id: ChatId) => void;
+  emptyTrash: () => void;
   renameChat: (id: ChatId, title: string) => void;
   renameActiveChat: (title: string) => void;
 
@@ -138,10 +165,31 @@ export const useStore = create<AppState>()(
       },
 
       createChat: (title = 'untitled') => {
+        const current = get();
+        // Never pile up blank "untitled" documents: clicking "Start new" while
+        // an empty document exists just focuses that one.
+        const pristines = current.chats.filter((c) => !c.trashedAt && isPristineChat(c));
+        if (title === 'untitled' && pristines.length > 0) {
+          const keep = pristines.find((c) => c.id === current.activeChatId) ?? pristines[0];
+          const extras = pristines.filter((c) => c.id !== keep.id);
+          if (extras.length > 0) {
+            const drop = new Set(extras.map((c) => c.id));
+            set((state) => ({
+              chats: state.chats.filter((c) => !drop.has(c.id)),
+              activeChatId: keep.id,
+            }));
+            for (const extra of extras) void deleteChatPersisted(extra.id);
+          } else if (current.activeChatId !== keep.id) {
+            set({ activeChatId: keep.id });
+          }
+          return keep;
+        }
         const id = newId('chat');
+        const uid = newUuid();
         const now = Date.now();
         const chat: Chat = {
           id,
+          uid,
           title,
           createdAt: now,
           updatedAt: now,
@@ -155,26 +203,87 @@ export const useStore = create<AppState>()(
           chats: [withMessages(chat), ...state.chats],
           activeChatId: id,
         }));
+        syncDocHash(chat);
         void get().save();
         return chat;
       },
 
       setActiveChat: (id) => {
+        if (id) {
+          const target = get().chats.find((c) => c.id === id);
+          if (!target || target.trashedAt) return;
+        }
         set({ activeChatId: id });
+        syncDocHash(get().chats.find((c) => c.id === id) ?? null);
       },
 
       deleteChat: (id) => {
         const { chats, activeChatId } = get();
+        const target = chats.find((c) => c.id === id);
+        if (!target || target.trashedAt) return;
+        // soft delete: the encrypted record moves to trash and can be restored
+        const now = Date.now();
+        const trashed: Chat = { ...withMessages(target), trashedAt: now, updatedAt: now };
+        const nextChats = chats.map((c) => (c.id === id ? trashed : c));
+        let nextActive = activeChatId;
+        if (activeChatId === id) {
+          const candidates = nextChats
+            .filter((c) => !c.trashedAt)
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+          nextActive =
+            (candidates.find((c) => !isPristineChat(c)) ?? candidates[0])?.id ?? null;
+        }
+        set({ chats: nextChats, activeChatId: nextActive });
+        void saveChat(trashed);
+        if (!nextActive) get().createChat();
+      },
+
+      restoreChat: (id) => {
+        const { chats, activeChatId } = get();
+        const target = chats.find((c) => c.id === id);
+        if (!target?.trashedAt) return;
+        const { trashedAt: _trashed, ...clean } = withMessages(target);
+        const restored: Chat = { ...clean, updatedAt: Date.now() };
+        let nextChats = chats.map((c) => (c.id === id ? restored : c));
+        let nextActive = activeChatId;
+        const active = nextChats.find((c) => c.id === activeChatId);
+        if (!active || isPristineChat(active)) {
+          if (active && isPristineChat(active)) {
+            nextChats = nextChats.filter((c) => c.id !== active.id);
+            void deleteChatPersisted(active.id);
+          }
+          nextActive = restored.id;
+        }
+        set({ chats: nextChats, activeChatId: nextActive });
+        void saveChat(restored);
+      },
+
+      deleteChatForever: (id) => {
+        const { chats, activeChatId } = get();
+        const target = chats.find((c) => c.id === id);
+        if (!target?.trashedAt) return;
         const remaining = chats.filter((c) => c.id !== id);
         let nextActive = activeChatId;
         if (activeChatId === id) {
-          nextActive = remaining[0]?.id ?? null;
+          nextActive = remaining.find((c) => !c.trashedAt)?.id ?? null;
         }
         set({ chats: remaining, activeChatId: nextActive });
         void deleteChatPersisted(id);
-        if (remaining.length === 0) {
-          get().createChat();
+        if (!nextActive) get().createChat();
+      },
+
+      emptyTrash: () => {
+        const { chats } = get();
+        const trashed = chats.filter((c) => !!c.trashedAt);
+        if (trashed.length === 0) return;
+        const remaining = chats.filter((c) => !c.trashedAt);
+        let nextActive = get().activeChatId;
+        if (!remaining.some((c) => c.id === nextActive)) {
+          nextActive = remaining[0]?.id ?? null;
         }
+        set({ chats: remaining, activeChatId: nextActive });
+        for (const c of trashed) void deleteChatPersisted(c.id);
+        if (!nextActive) get().createChat();
       },
 
       renameChat: (id, title) => {
@@ -570,12 +679,17 @@ export const useStore = create<AppState>()(
           state.createChat();
           return;
         }
-        const isPristine = (c: Chat) =>
-          c.blocks.length === 0 &&
-          c.vectors.length === 0 &&
-          (c.messages?.length ?? 0) === 0 &&
-          (!c.title || c.title === 'untitled');
-        const loadedMap = new Map(loaded.map((c) => [c.id, c]));
+
+        // migrate older records: give every document a stable public uuid
+        for (const c of state.chats) {
+          if (!c.uid) c.uid = newUuid();
+        }
+        const migratedLoaded: Chat[] = loaded.map((c) => ({
+          ...c,
+          uid: c.uid ?? newUuid(),
+        }));
+
+        const loadedMap = new Map(migratedLoaded.map((c) => [c.id, c]));
         const merged: Chat[] = [];
         const seen = new Set<string>();
         for (const c of state.chats) {
@@ -583,19 +697,64 @@ export const useStore = create<AppState>()(
           const l = loadedMap.get(c.id);
           if (l) {
             merged.push(c.updatedAt >= l.updatedAt ? c : l);
-          } else if (!isPristine(c)) {
+          } else if (!isPristineChat(c)) {
             merged.push(c);
           }
         }
-        for (const l of loaded) {
+        for (const l of migratedLoaded) {
           if (!seen.has(l.id)) merged.push(l);
         }
+
+        // always merge uid migrations back into persisted records so upgrades stick
+        const uidDirty = new Set<string>();
+        for (const c of state.chats) if (!c.uid) {
+          c.uid = newUuid();
+          uidDirty.add(c.id);
+        }
+        for (const l of migratedLoaded) if (!l.uid) {
+          l.uid = newUuid();
+          uidDirty.add(l.id);
+        }
+
         const all = merged.sort((a, b) => b.updatedAt - a.updatedAt);
+
+        // collapse duplicate blank untitled documents left behind by older versions;
+        // keep the active one (if it's pristine), otherwise the newest.
+        const pristines = all.filter((c) => !c.trashedAt && isPristineChat(c));
+        if (pristines.length > 1) {
+          const keep = pristines.find((c) => c.id === state.activeChatId) ?? pristines[0];
+          const drop = new Set(pristines.filter((c) => c.id !== keep.id).map((c) => c.id));
+          for (const id of drop) {
+            void deleteChatPersisted(id);
+          }
+          const remaining = all.filter((c) => !drop.has(c.id));
+          const activeId = all.find((c) => c.id === state.activeChatId && !c.trashedAt)?.id
+            ?? remaining[0]?.id
+            ?? null;
+          set({ chats: remaining, activeChatId: activeId });
+          // ensure at least one active document exists
+          if (!activeId || state.chats.find((c) => c.id === activeId)?.trashedAt) {
+            state.createChat();
+          }
+          for (const id of uidDirty) {
+            const c = state.chats.find((x) => x.id === id);
+            if (c && !drop.has(id)) void saveChat(withMessages(c));
+          }
+          return;
+        }
+
         const activeId =
-          state.activeChatId && all.some((c) => c.id === state.activeChatId)
+          state.activeChatId &&
+          all.some((c) => c.id === state.activeChatId && !c.trashedAt)
             ? state.activeChatId
-            : all[0]?.id ?? null;
+            : all.find((c) => !c.trashedAt)?.id ?? null;
         set({ chats: all, activeChatId: activeId });
+        if (!activeId) state.createChat();
+
+        for (const id of uidDirty) {
+          const c = all.find((x) => x.id === id);
+          if (c) void saveChat(withMessages(c));
+        }
       },
     }),
     {
@@ -669,6 +828,9 @@ export const useStoreActions = () =>
     createChat: state.createChat,
     setActiveChat: state.setActiveChat,
     deleteChat: state.deleteChat,
+    restoreChat: state.restoreChat,
+    deleteChatForever: state.deleteChatForever,
+    emptyTrash: state.emptyTrash,
     renameChat: state.renameChat,
     renameActiveChat: state.renameActiveChat,
     applyOp: state.applyOp,

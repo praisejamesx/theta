@@ -5,11 +5,14 @@ import { Document } from './Document';
 import { ThetaLogo } from './ThetaLogo';
 import { GeoBackdrop } from './GeoBackdrop';
 import { PanelLeft, Settings, Undo2 } from 'lucide-react';
-import { useStoreActions, useActiveChat } from '../core/store';
+import { useStoreActions, useActiveChat, useChats } from '../core/store';
+import { shortUid, parseDocHash, docHash } from '../core/docId';
 
 export default function AppShell() {
-  const { openSettings, undo } = useStoreActions();
+  const { openSettings, undo, setActiveChat } = useStoreActions();
   const chat = useActiveChat();
+  const chats = useChats();
+  const [copied, setCopied] = useState(false);
 
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     try {
@@ -49,6 +52,28 @@ export default function AppShell() {
       /* ignore */
     }
   }, [railWidth]);
+
+  // open a document from a shared link (c/<uuid>) after it has loaded
+  useEffect(() => {
+    if (chat?.id) return;
+    const uid = parseDocHash(window.location.hash);
+    if (!uid) return;
+    const match = chats.find((c) => c.uid === uid && !c.trashedAt);
+    if (match) setActiveChat(match.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats, chat?.id]);
+
+  const copyDocLink = async () => {
+    if (!chat?.uid) return;
+    const link = location.href.split('#')[0] + docHash(chat.uid);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable — link still shown in the tooltip */
+    }
+  };
 
   const startSidebarResize = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -106,7 +131,17 @@ export default function AppShell() {
           </div>
           <span className="header-sep" />
           <div className="header-crumb">
-            <span className="crumb-doc">document</span>
+            <button
+              className="crumb-id"
+              title={chat?.uid ? `c/${chat.uid} — copy document link` : 'document id'}
+              onClick={copyDocLink}
+            >
+              <span className="crumb-c">c</span>
+              <span className="crumb-slash">/</span>
+              <span className="crumb-uid" title={chat?.uid}>
+                {copied ? 'copied' : shortUid(chat?.uid)}
+              </span>
+            </button>
             <span className="crumb-slash">/</span>
             <span className="crumb-title">{docTitle}</span>
           </div>

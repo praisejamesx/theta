@@ -27,8 +27,10 @@ export default function App() {
 
   useEffect(() => {
     // Make sure there is always a document to render immediately, then hydrate from IndexedDB.
+    // Only create one fresh document when there is genuinely nothing (active id can persist
+    // across reloads while chats are still hydrated) so blank untitled docs never pile up.
     const s = useStore.getState();
-    if (!s.activeChatId || s.chats.length === 0) {
+    if (!s.activeChatId && s.chats.length === 0) {
       s.createChat();
     }
     void (async () => {

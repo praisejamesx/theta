@@ -95,10 +95,14 @@ export interface Message {
 
 export interface Chat {
   id: ChatId;
+  /** stable public document id (uuid v4), used for links like c/<uuid> */
+  uid: string;
   title: string;
   createdAt: number;
   updatedAt: number;
   version: Version;
+  /** set while the document sits in the trash; cleared on restore */
+  trashedAt?: number;
   blocks: Block[];
   vectors: Vector[];
   ops: Op[];

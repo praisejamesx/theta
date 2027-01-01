@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useChats, useActiveChat, useStoreActions } from '../core/store';
 import type { Chat } from '../core/types';
-import { Search, Plus, X, Lock } from 'lucide-react';
+import { Search, Plus, Trash2, RotateCcw, Trash, Lock, X } from 'lucide-react';
+import { shortUid } from '../core/docId';
 
 function timeAgo(ts: number): string {
   const diff = Math.max(0, Date.now() - ts);
@@ -23,14 +24,27 @@ function wordCount(chat: Chat): number {
 
 export function Sidebar() {
   const [query, setQuery] = useState('');
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [emptyConfirm, setEmptyConfirm] = useState(false);
   const chats = useChats();
   const activeChatId = useActiveChat()?.id;
-  const { createChat, setActiveChat, deleteChat } = useStoreActions();
+  const { createChat, setActiveChat, deleteChat, restoreChat, deleteChatForever, emptyTrash } = useStoreActions();
 
   const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
-  const filtered = sorted.filter((c) =>
+  const activeDocs = sorted.filter((c) => !c.trashedAt);
+  const trashedDocs = sorted.filter((c) => !!c.trashedAt);
+  const trashCount = trashedDocs.length;
+  const filtered = activeDocs.filter((c) =>
     (c.title || 'untitled').toLowerCase().includes(query.toLowerCase()),
   );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTrashOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <div className="sidebar-inner">
@@ -65,21 +79,33 @@ export function Sidebar() {
                 </span>
                 <button
                   className="doc-item-delete"
-                  title="Delete"
+                  title="Move to trash"
                   onClick={(e) => {
                     e.stopPropagation();
                     deleteChat(chat.id);
                   }}
                 >
-                  <X size={12} strokeWidth={1.75} />
+                  <Trash2 size={12} strokeWidth={1.75} />
                 </button>
               </div>
-              <div className="doc-item-meta">
-                {wordCount(chat)} words · {timeAgo(chat.updatedAt)}
+              <div className="doc-item-meta" title={chat.uid ? `c/${chat.uid}` : ''}>
+                {wordCount(chat)} words · {timeAgo(chat.updatedAt)} · c/{shortUid(chat.uid)}
               </div>
             </div>
           ))
         )}
+      </div>
+
+      <div className="sidebar-trash">
+        <button
+          className="sidebar-trash-btn"
+          onClick={() => setTrashOpen(true)}
+          title="Trash"
+        >
+          <Trash2 size={13} strokeWidth={1.75} />
+          <span>trash</span>
+          {trashCount > 0 && <span className="badge">{trashCount}</span>}
+        </button>
       </div>
 
       <div className="sidebar-foot">
@@ -95,6 +121,115 @@ export function Sidebar() {
           saved
         </span>
       </div>
+
+      {trashOpen && (
+        <div className="trash-overlay" onClick={() => setTrashOpen(false)}>
+          <div className="trash-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="trash-head">
+              <div className="trash-title">trash</div>
+              <div className="trash-count">
+                {trashCount} {trashCount === 1 ? 'document' : 'documents'}
+              </div>
+              <button
+                className="trash-close"
+                onClick={() => setTrashOpen(false)}
+                title="Close"
+              >
+                <X size={13} strokeWidth={1.75} />
+              </button>
+            </div>
+
+            {emptyConfirm ? (
+              <div className="trash-empty-confirm">
+                <div>
+                  delete {trashCount} document{trashCount === 1 ? '' : 's'} forever?
+                </div>
+                <div className="trash-actions">
+                  <button
+                    className="trash-empty-cancel"
+                    onClick={() => setEmptyConfirm(false)}
+                  >
+                    cancel
+                  </button>
+                  <button
+                    className="trash-empty-danger"
+                    onClick={() => {
+                      setEmptyConfirm(false);
+                      emptyTrash();
+                      setTrashOpen(false);
+                    }}
+                  >
+                    empty forever
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="trash-list">
+                  {trashedDocs.length === 0 ? (
+                    <div className="trash-empty">trash is empty</div>
+                  ) : (
+                    trashedDocs.map((chat) => (
+                      <div
+                        key={chat.id}
+                        className="trash-item"
+                      >
+                        <div className="trash-item-top">
+                          <span className="trash-item-title">
+                            {chat.title && chat.title !== 'untitled'
+                              ? chat.title
+                              : 'untitled'}
+                          </span>
+                          <button
+                            className="trash-item-restore"
+                            title="Restore"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              restoreChat(chat.id);
+                              setTrashOpen(false);
+                            }}
+                          >
+                            <RotateCcw size={12} strokeWidth={1.75} />
+                          </button>
+                          <button
+                            className="trash-item-delete"
+                            title="Delete forever"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteChatForever(chat.id);
+                              setTrashOpen(false);
+                            }}
+                          >
+                            <Trash size={12} strokeWidth={1.75} />
+                          </button>
+                        </div>
+                        <div className="trash-item-meta">
+                          deleted {timeAgo(chat.trashedAt ?? 0)} ·
+                          {wordCount(chat)} words ·
+                          c/{shortUid(chat.uid)}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="trash-foot">
+                  <button className="trash-close" onClick={() => setTrashOpen(false)}>
+                    close
+                  </button>
+                  {trashCount > 0 && (
+                    <button
+                      className="trash-empty-btn"
+                      onClick={() => setEmptyConfirm(true)}
+                    >
+                      empty trash
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
