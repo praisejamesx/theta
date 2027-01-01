@@ -6,6 +6,7 @@ import {
   resolveBase,
   resolveModel,
   apiErrorText,
+  providerFetch,
   type ProviderConfig,
 } from './providers';
 
@@ -381,7 +382,7 @@ export class AIService {
 
     let res: Response;
     if (wire === 'openai') {
-      res = await fetch(`${base}/chat/completions`, {
+      res = await providerFetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -395,7 +396,7 @@ export class AIService {
         signal,
       });
     } else if (wire === 'anthropic') {
-      res = await fetch(`${base}/messages`, {
+      res = await providerFetch(`${base}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -413,21 +414,24 @@ export class AIService {
         signal,
       });
     } else {
-      res = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(key ? { 'x-goog-api-key': key } : {}),
+      res = await providerFetch(
+        `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(key ? { 'x-goog-api-key': key } : {}),
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: turns.map((t) => ({
+              role: t.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text: t.content }],
+            })),
+          }),
+          signal,
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: turns.map((t) => ({
-            role: t.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: t.content }],
-          })),
-        }),
-        signal,
-      });
+      );
     }
 
     if (!res.ok) {

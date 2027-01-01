@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useMessages, useActiveChat, useUI } from '../core/store';
 import { ai } from '../core/ai';
-import { getProvider, providerReadiness, resolveModel } from '../core/providers';
+import {
+  getProvider,
+  providerReadiness,
+  resolveModel,
+  listModels,
+  pickDefaultModel,
+} from '../core/providers';
 import { ThetaLogo } from './ThetaLogo';
 import { ArrowUp, Square } from 'lucide-react';
 import type { Message, Op } from '../core/types';
@@ -83,6 +89,7 @@ export function Conversation() {
     setAbortController,
     save,
     openSettings,
+    setProviderConfig,
   } = useStoreActions();
 
   const providerDef = getProvider(ui.provider);
@@ -111,7 +118,23 @@ export function Conversation() {
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim();
     if (!text || !activeChat || ui.isGenerating) return;
-    if (!readiness.ready) {
+    let cfg = providerCfg;
+    let ready = readiness.ready;
+    if (!ready && readiness.missing === 'model') {
+      // Key is present but no model chosen yet — pick one from the live list.
+      try {
+        const list = await listModels(ui.provider, cfg);
+        const picked = pickDefaultModel(list);
+        if (picked) {
+          setProviderConfig(ui.provider, { model: picked });
+          cfg = { ...(cfg ?? {}), model: picked };
+          ready = true;
+        }
+      } catch {
+        /* fall through to settings, where the error is shown */
+      }
+    }
+    if (!ready) {
       openSettings();
       return;
     }
@@ -127,7 +150,7 @@ export function Conversation() {
       selectedBlockId: ui.selectedBlockId,
       prompt: text,
       providerId: ui.provider,
-      config: providerCfg,
+      config: cfg,
       onOp: (ops) => attachAssistantOps(ops),
       onContent: (chunk) => appendAssistantContent(chunk),
       onComplete: () => {

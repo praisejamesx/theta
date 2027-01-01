@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, useStoreActions, useUI } from './core/store';
 import AppShell from './components/AppShell';
-import { ExternalLink, RefreshCw, X } from 'lucide-react';
+import { Check, ExternalLink, RefreshCw, X } from 'lucide-react';
 import {
   PROVIDERS,
   PROVIDER_GROUPS,
   getProvider,
   providerReadiness,
   providerWire,
+  resolveBase,
   resolveModel,
-  listModels,
+  connectProvider,
+  chatModels,
+  pickDefaultModel,
   type ProviderConfig,
   type Wire,
 } from './core/providers';
@@ -44,6 +47,119 @@ export default function App() {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Model picker — searchable combobox over the live model list         */
+/* ------------------------------------------------------------------ */
+function ModelPicker({
+  models,
+  value,
+  onChange,
+}: {
+  models: string[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const blurTimer = useRef<number | null>(null);
+  const hasList = models.length > 0;
+  const list = chatModels(models);
+  const q = query.trim().toLowerCase();
+  const filtered = (q ? list.filter((m) => m.toLowerCase().includes(q)) : list).slice(0, 100);
+  const showMenu = open && hasList;
+
+  return (
+    <div className="model-picker">
+      <input
+        className="settings-input"
+        value={showMenu ? query : value}
+        placeholder={
+          showMenu
+            ? value || 'search models…'
+            : models.length === 0
+              ? 'model id'
+              : value || 'search models…'
+        }
+        spellCheck={false}
+        autoComplete="off"
+        onFocus={() => {
+          if (blurTimer.current !== null) {
+            window.clearTimeout(blurTimer.current);
+            blurTimer.current = null;
+          }
+          setQuery('');
+          setOpen(true);
+        }}
+        onBlur={() => {
+          blurTimer.current = window.setTimeout(() => {
+            setOpen(false);
+            blurTimer.current = null;
+          }, 150);
+        }}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (!hasList) {
+            onChange(v);
+            return;
+          }
+          setOpen(true);
+          setQuery(v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (filtered.length) {
+              onChange(filtered[0]);
+              setOpen(false);
+              setQuery('');
+            } else if (q) {
+              onChange(query.trim());
+              setOpen(false);
+              setQuery('');
+            }
+          } else if (e.key === 'Escape') {
+            setOpen(false);
+            setQuery('');
+            (e.target as HTMLInputElement).blur();
+          } else if (e.key === 'ArrowDown' && showMenu) {
+            e.preventDefault();
+            (e.currentTarget.parentElement?.querySelector('.model-option') as HTMLElement | null)?.focus();
+          }
+        }}
+      />
+      {showMenu && (
+        <div className="model-menu" role="listbox">
+          {filtered.length === 0 && (
+            <div className="model-empty">no match — press enter to use “{query.trim()}”</div>
+          )}
+          {filtered.map((m) => (
+            <button
+              type="button"
+              key={m}
+              role="option"
+              aria-selected={m === value}
+              className={`model-option ${m === value ? 'selected' : ''}`}
+              title={m}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(m);
+                setOpen(false);
+                setQuery('');
+              }}
+            >
+              <span className="model-option-name">{m}</span>
+              {m === value && <Check size={12} strokeWidth={2} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                            */
+/* ------------------------------------------------------------------ */
 function SettingsOverlay() {
   const { setProvider, setProviderConfig, closeSettings } = useStoreActions();
   const { provider, providers } = useUI();
@@ -53,35 +169,79 @@ function SettingsOverlay() {
   const wire = providerWire(def, cfg);
 
   const [models, setModels] = useState<string[]>([]);
-  const [fetchState, setFetchState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
-  const [fetchError, setFetchError] = useState('');
+  const [conn, setConn] = useState<'idle' | 'checking' | 'connected' | 'error'>('idle');
+  const [connError, setConnError] = useState('');
   const [showKey, setShowKey] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const reqRef = useRef(0);
 
+  const base = resolveBase(def, cfg);
+  const key = (cfg?.apiKey ?? '').trim();
+  const canCheck = !!base && (!!def.keyOptional || !!key);
+  const model = resolveModel(def, cfg);
+  const patch = (p: Partial<ProviderConfig>) => setProviderConfig(provider, p);
+
+  // reset panel state when switching providers
   useEffect(() => {
     setModels([]);
-    setFetchState('idle');
-    setFetchError('');
+    setConn('idle');
+    setConnError('');
     setShowKey(false);
   }, [provider]);
 
-  const hints = models.length ? models : def.modelsHint;
-  const datalistId = `models-${provider}`;
-  const patch = (p: Partial<ProviderConfig>) => setProviderConfig(provider, p);
-  const model = resolveModel(def, cfg);
-
-  const fetchModels = async () => {
-    setFetchState('loading');
-    setFetchError('');
-    try {
-      const list = await listModels(provider, cfg);
-      setModels(list);
-      setFetchState('ok');
-      if (!list.length) setFetchError('the endpoint returned no models');
-    } catch (e) {
-      setFetchState('error');
-      setFetchError(e instanceof Error ? e.message : 'could not list models');
+  // auto-connect: whenever key / base URL / wire changes, verify and list models
+  const sig = `${provider}|${wire}|${base}|${key}|${nonce}`;
+  useEffect(() => {
+    if (!canCheck) {
+      setConn('idle');
+      setConnError('');
+      setModels([]);
+      return;
     }
-  };
+    const req = ++reqRef.current;
+    setConn('checking');
+    setConnError('');
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await connectProvider(provider, useStore.getState().ui.providers[provider]);
+        if (req !== reqRef.current) return;
+        setModels(list);
+        setConn('connected');
+        // auto-pick a conversational model if none is chosen or the saved one is gone
+        const cur = (useStore.getState().ui.providers[provider]?.model ?? '').trim();
+        if (list.length && (!cur || !list.includes(cur))) {
+          const next = pickDefaultModel(list);
+          if (next && next !== cur) setProviderConfig(provider, { model: next });
+        }
+      } catch (e) {
+        if (req !== reqRef.current) return;
+        setModels([]);
+        setConn('error');
+        setConnError(e instanceof Error ? e.message : 'connection failed');
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, canCheck]);
+
+  const statusClass = !canCheck
+    ? 'idle'
+    : conn === 'connected'
+      ? 'ok'
+      : conn === 'error'
+        ? 'err'
+        : 'checking';
+  const statusText = !canCheck
+    ? def.keyOptional
+      ? 'enter a base URL to connect'
+      : 'paste your key to connect — models load automatically'
+    : conn === 'connected'
+      ? models.length
+        ? `connected${def.verifyKey ? ' — key verified' : ''} — ${chatModels(models).length} chat models available${model ? ` · using ${model}` : ''}`
+        : `connected${def.verifyKey ? ' — key verified' : ''} — no models listed, type a model id below`
+      : conn === 'error'
+        ? connError
+        : 'connecting…';
 
   return (
     <div
@@ -95,8 +255,8 @@ function SettingsOverlay() {
           <div>
             <h2 className="settings-title">settings</h2>
             <p className="settings-sub">
-              bring your own key or endpoint — stored on this device only, never sent anywhere
-              except the provider you choose.
+              bring your own key or endpoint — saved on this device only and sent nowhere except
+              the provider you choose.
             </p>
           </div>
           <button className="icon-btn" onClick={closeSettings} title="Close">
@@ -134,14 +294,24 @@ function SettingsOverlay() {
                 <div className="settings-provider-note">{def.note}</div>
               </div>
               {def.keyUrl && (
-                <a
-                  className="settings-link"
-                  href={def.keyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a className="settings-link" href={def.keyUrl} target="_blank" rel="noreferrer">
                   get a key <ExternalLink size={11} strokeWidth={1.75} />
                 </a>
+              )}
+            </div>
+
+            <div className={`conn conn-${statusClass}`}>
+              <span className="conn-dot" />
+              <span className="conn-text">{statusText}</span>
+              {canCheck && (
+                <button
+                  type="button"
+                  className="conn-retry"
+                  onClick={() => setNonce((n) => n + 1)}
+                  title="recheck connection"
+                >
+                  <RefreshCw size={11} strokeWidth={1.75} className={conn === 'checking' ? 'spin' : ''} />
+                </button>
               )}
             </div>
 
@@ -162,6 +332,26 @@ function SettingsOverlay() {
 
             <div className="settings-field">
               <label className="settings-label">
+                api key {def.keyOptional ? '— optional' : ''} — stored on this device only
+              </label>
+              <div className="settings-key-row">
+                <input
+                  className="settings-input"
+                  type={showKey ? 'text' : 'password'}
+                  value={cfg.apiKey ?? ''}
+                  onChange={(e) => patch({ apiKey: e.target.value })}
+                  placeholder={def.keyOptional ? 'not required' : 'paste your key…'}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <button type="button" className="mini-btn" onClick={() => setShowKey((v) => !v)}>
+                  {showKey ? 'hide' : 'show'}
+                </button>
+              </div>
+            </div>
+
+            <div className="settings-field">
+              <label className="settings-label">
                 base url {def.customWire ? '' : '— override for proxies'}
               </label>
               <input
@@ -174,80 +364,22 @@ function SettingsOverlay() {
             </div>
 
             <div className="settings-field">
-              <label className="settings-label">
-                api key {def.keyOptional ? '— optional' : ''} — stored on this device only
-              </label>
-              <div className="settings-key-row">
-                <input
-                  className="settings-input"
-                  type={showKey ? 'text' : 'password'}
-                  value={cfg.apiKey ?? ''}
-                  onChange={(e) => patch({ apiKey: e.target.value })}
-                  placeholder={def.keyOptional ? 'not required' : 'sk-…'}
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => setShowKey((v) => !v)}
-                >
-                  {showKey ? 'hide' : 'show'}
-                </button>
-              </div>
-            </div>
-
-            <div className="settings-field">
               <label className="settings-label">model</label>
-              <div className="settings-key-row">
-                <input
-                  className="settings-input"
-                  list={datalistId}
-                  value={cfg.model ?? ''}
-                  onChange={(e) => patch({ model: e.target.value })}
-                  placeholder={
-                    def.defaultModel || (def.id === 'ollama' ? 'e.g. qwen3' : 'model id')
-                  }
-                  spellCheck={false}
-                />
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => void fetchModels()}
-                  disabled={fetchState === 'loading'}
-                  title="Fetch available models from this endpoint"
-                >
-                  <RefreshCw
-                    size={11}
-                    strokeWidth={1.75}
-                    className={fetchState === 'loading' ? 'spin' : ''}
-                  />
-                  models
-                </button>
-                <datalist id={datalistId}>
-                  {hints.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </div>
+              <ModelPicker models={models} value={cfg.model ?? ''} onChange={(v) => patch({ model: v })} />
               <p className="settings-hint">
-                {fetchState === 'loading'
-                  ? 'fetching model list…'
-                  : fetchState === 'error'
-                    ? fetchError
-                    : fetchState === 'ok'
-                      ? `${models.length} models available — pick one from the list or type any id.`
-                      : model
-                        ? `active model: ${model}`
-                        : 'choose a model id, or fetch the list from the endpoint.'}
+                {conn === 'connected' && models.length > 0
+                  ? `${chatModels(models).length} chat models${models.length !== chatModels(models).length ? ` of ${models.length}` : ''} — click to pick, or type to filter. A sensible default is chosen automatically.`
+                  : models.length === 0 && conn !== 'connected'
+                    ? `your key is checked and models are loaded as soon as you paste it${def.modelsHint.length ? ` — e.g. ${def.modelsHint[0]}` : ''}.`
+                    : 'click the field to browse models, or type any model id.'}
               </p>
             </div>
 
             <div className="settings-foot">
               <span className={`settings-state ${ready.ready ? 'ok' : ''}`}>
                 {ready.ready
-                  ? `active — ${def.label}${model ? ` · ${model}` : ''}`
-                  : `missing ${ready.missing === 'apiKey' ? 'api key' : ready.missing === 'baseUrl' ? 'base URL' : 'model'}`}
+                  ? 'ready — saved automatically on this device'
+                  : 'saved automatically on this device'}
               </span>
               <button className="mini-btn primary" onClick={closeSettings}>
                 done
