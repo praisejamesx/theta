@@ -3,7 +3,16 @@ export type VectorId = string;
 export type ChatId = string;
 export type Version = number;
 
-export type BlockType = 'paragraph' | 'heading';
+export type BlockType =
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'quote'
+  | 'code'
+  | 'bullet'
+  | 'numbered'
+  | 'divider';
 
 export interface Block {
   id: BlockId;
@@ -33,6 +42,7 @@ export interface Vector {
   type: VectorType;
   targetBlockId: BlockId;
   content: string;
+  excerpt?: string;
   source?: VectorSource;
   createdAt: number;
 }
@@ -52,10 +62,19 @@ export interface Op {
   block?: Block;
   blockId?: BlockId;
   text?: string;
+  blockType?: BlockType;
   at?: BlockId;
   to?: BlockId;
   vector?: Vector;
   vectorId?: VectorId;
+}
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  ops?: Op[]; // ops this message produced
 }
 
 export interface Chat {
@@ -67,14 +86,7 @@ export interface Chat {
   blocks: Block[];
   vectors: Vector[];
   ops: Op[];
-}
-
-export interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  createdAt: number;
-  ops?: Op[]; // ops this message produced
+  messages?: Message[];
 }
 
 export interface UIState {

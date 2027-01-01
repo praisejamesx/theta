@@ -1,82 +1,94 @@
 import { useEffect } from 'react';
-import { useStoreActions, useUI } from './core/store';
+import { useStore, useStoreActions, useUI } from './core/store';
 import AppShell from './components/AppShell';
+import { X } from 'lucide-react';
 
 export default function App() {
   const { load, closeSettings } = useStoreActions();
   const { settingsOpen } = useUI();
+
   useEffect(() => {
+    // Make sure there is always a document to render immediately, then hydrate from IndexedDB.
+    const s = useStore.getState();
+    if (!s.activeChatId || s.chats.length === 0) {
+      s.createChat();
+    }
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSettings();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen, closeSettings]);
+
   return (
-    <div className="app tech-grid">
-      {settingsOpen ? (
-        <div className="settings-panel">
-          <div className="settings-card">
-            <h2 className="settings-title">Settings</h2>
-            <SettingsForm />
-            <button
-              onClick={closeSettings}
-              className="mt-4 text-sm text-[#8a8fa5] underline font-mono"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      ) : (
-        <AppShell />
-      )}
-    </div>
+    <>
+      <AppShell />
+      {settingsOpen && <SettingsOverlay />}
+    </>
   );
 }
 
-function SettingsForm() {
+function SettingsOverlay() {
   const { setApiKey, setProvider, closeSettings } = useStoreActions();
   const { apiKey, provider } = useUI();
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        closeSettings();
+    <div
+      className="settings-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) closeSettings();
       }}
-      className="space-y-6"
     >
-      <div className="settings-field">
-        <label className="settings-label">AI provider</label>
-        <select
-          value={provider}
-          onChange={(e) =>
-            setProvider((e.target.value as any) ?? 'mock')
-          }
-          className="settings-select"
-        >
-          <option value="mock">Mock (no key needed — works immediately)</option>
-          <option value="openai">OpenAI</option>
-          <option value="anthropic">Anthropic</option>
-        </select>
-        <p className="settings-hint">
-          Mock mode demonstrates the interaction model without any API key.
-        </p>
+      <div className="settings-card">
+        <div className="settings-head">
+          <h2 className="settings-title">settings</h2>
+          <button className="icon-btn" onClick={closeSettings} title="Close">
+            <X size={15} strokeWidth={1.75} />
+          </button>
+        </div>
+
+        <div className="settings-field">
+          <label className="settings-label">ai provider</label>
+          <select
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as 'mock' | 'openai' | 'anthropic')}
+            className="settings-select"
+          >
+            <option value="mock">mock — works immediately, no key</option>
+            <option value="openai">openai</option>
+            <option value="anthropic">anthropic</option>
+          </select>
+          <p className="settings-hint">
+            mock mode demonstrates the interaction model locally. Bring a key for real drafting.
+          </p>
+        </div>
+
+        <div className="settings-field">
+          <label className="settings-label">api key — stored on this device only</label>
+          <input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="sk-…"
+            className="settings-input"
+          />
+          <p className="settings-hint">
+            Your key never leaves this machine. theta does not train on your work.
+          </p>
+        </div>
+
+        <div className="settings-foot">
+          <span className="settings-hint">export, delete, or take your work anywhere.</span>
+          <button className="mini-btn primary" onClick={closeSettings}>
+            done
+          </button>
+        </div>
       </div>
-      <div className="settings-field">
-        <label className="settings-label">API key (stored locally only)</label>
-        <input
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder="sk-…"
-          className="settings-input"
-        />
-        <p className="settings-hint">
-          Your key never leaves your machine. θ does not train on your data.
-        </p>
-      </div>
-      <div className="settings-hint font-mono">
-        θ does not train custom models. Your data is yours — export, delete,
-        or take it anywhere.
-      </div>
-    </form>
+    </div>
   );
 }

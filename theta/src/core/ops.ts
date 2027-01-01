@@ -15,6 +15,25 @@ export function newId(prefix: string): string {
   return `${prefix}_${now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+export function normalizeBlockType(type: string): BlockType {
+  switch (type) {
+    case 'paragraph':
+    case 'h1':
+    case 'h2':
+    case 'h3':
+    case 'quote':
+    case 'code':
+    case 'bullet':
+    case 'numbered':
+    case 'divider':
+      return type;
+    case 'heading':
+      return 'h2';
+    default:
+      return 'paragraph';
+  }
+}
+
 export function newBlock(
   text: string,
   type: BlockType = 'paragraph',
@@ -35,12 +54,14 @@ export function newVector(
   targetBlockId: BlockId,
   content: string,
   id?: VectorId,
+  excerpt?: string,
 ): Vector {
   return {
     id: id ?? newId('vec'),
     type,
     targetBlockId,
     content,
+    excerpt,
     createdAt: now(),
   };
 }
@@ -55,13 +76,14 @@ export function insertOp(block: Block, at?: BlockId): Op {
   };
 }
 
-export function replaceOp(blockId: BlockId, text: string): Op {
+export function replaceOp(blockId: BlockId, text: string, blockType?: BlockType): Op {
   return {
     id: newId('op'),
     timestamp: now(),
     kind: 'replace',
     blockId,
     text,
+    blockType,
   };
 }
 
@@ -126,14 +148,13 @@ export function invertOp(op: Op): Op {
     case 'insert':
       return deleteOp(op.block!.id);
     case 'replace':
-      // Need original text; store it on the op when created by AI
       return {
         ...op,
         id: newId('op'),
         timestamp: now(),
         kind: 'replace',
         blockId: op.blockId,
-        text: op.text, // caller should fill original text
+        text: op.text,
       };
     case 'delete':
       return insertOp(op.block!);
@@ -169,7 +190,14 @@ export function applyOps(chat: Chat, ops: Op[]): Chat {
       }
       case 'replace': {
         blocks = blocks.map((b) =>
-          b.id === op.blockId ? { ...b, text: op.text!, updatedAt: now() } : b,
+          b.id === op.blockId
+            ? {
+                ...b,
+                text: op.text !== undefined ? op.text : b.text,
+                type: op.blockType ? op.blockType : b.type,
+                updatedAt: now(),
+              }
+            : b,
         );
         break;
       }
@@ -180,6 +208,7 @@ export function applyOps(chat: Chat, ops: Op[]): Chat {
       }
       case 'move': {
         const block = blocks.find((b) => b.id === op.blockId)!;
+        if (!block) break;
         blocks = blocks.filter((b) => b.id !== op.blockId);
         if (op.to) {
           const idx = blocks.findIndex((b) => b.id === op.to);
@@ -207,7 +236,6 @@ export function applyOps(chat: Chat, ops: Op[]): Chat {
         if (!vectors.some((v) => v.id === op.vector!.id)) {
           vectors.push(op.vector!);
         }
-        // link vector to block if not already
         blocks = blocks.map((b) =>
           b.id === op.vector!.targetBlockId && !b.vectors.includes(op.vector!.id)
             ? { ...b, vectors: [...b.vectors, op.vector!.id] }
@@ -250,11 +278,32 @@ export function getVectorById(chat: Chat, id: VectorId): Vector | undefined {
   return chat.vectors.find((v) => v.id === id);
 }
 
+export function blockToMarkdown(block: Block): string {
+  const type = normalizeBlockType(block.type);
+  const text = block.text ?? '';
+  switch (type) {
+    case 'h1':
+      return `# ${text}`;
+    case 'h2':
+      return `## ${text}`;
+    case 'h3':
+      return `### ${text}`;
+    case 'quote':
+      return `> ${text}`;
+    case 'code':
+      return '```\n' + text + '\n```';
+    case 'bullet':
+      return `- ${text}`;
+    case 'numbered':
+      return `1. ${text}`;
+    case 'divider':
+      return '---';
+    default:
+      return text;
+  }
+}
+
 export function blocksToMarkdown(chat: Chat): string {
-  return chat.blocks
-    .map((b) => {
-      const prefix = b.type === 'heading' ? '# ' : '';
-      return `${prefix}${b.text}`;
-    })
-    .join('\n\n');
+  const title = chat.title && chat.title !== 'untitled' ? `# ${chat.title}\n\n` : '';
+  return title + chat.blocks.map(blockToMarkdown).join('\n\n');
 }

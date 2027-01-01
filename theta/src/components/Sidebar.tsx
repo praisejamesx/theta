@@ -1,68 +1,93 @@
 import { useState } from 'react';
 import { useChats, useActiveChat, useStoreActions } from '../core/store';
-import { Search, Plus } from 'lucide-react';
+import type { Chat } from '../core/types';
+import { Search, Plus, X } from 'lucide-react';
+
+function timeAgo(ts: number): string {
+  const diff = Math.max(0, Date.now() - ts);
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return `${d}d`;
+}
+
+function wordCount(chat: Chat): number {
+  return chat.blocks.reduce((n, b) => {
+    if (!b.text) return n;
+    return n + b.text.trim().split(/\s+/).filter(Boolean).length;
+  }, 0);
+}
 
 export function Sidebar() {
   const [query, setQuery] = useState('');
   const chats = useChats();
   const activeChatId = useActiveChat()?.id;
-  const { createChat, setActiveChat, deleteActiveChat } = useStoreActions();
+  const { createChat, setActiveChat, deleteChat } = useStoreActions();
 
-  const filtered = chats.filter((c) =>
-    c.title.toLowerCase().includes(query.toLowerCase()),
+  const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
+  const filtered = sorted.filter((c) =>
+    (c.title || 'untitled').toLowerCase().includes(query.toLowerCase()),
   );
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="sidebar-inner">
       <div className="sidebar-search">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate/50" />
+        <Search size={13} strokeWidth={1.75} />
         <input
           type="text"
-          placeholder="Search works…"
+          placeholder="search documents"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="sidebar-search-input"
         />
       </div>
 
-      <button
-        onClick={() => createChat()}
-        className="new-work-button"
-      >
-        <Plus className="h-4 w-4" /> Start new
+      <button className="new-doc-btn" onClick={() => createChat()}>
+        <Plus size={14} strokeWidth={1.75} />
+        <span>Start new</span>
       </button>
 
       <div className="sidebar-list">
         {filtered.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[10px] text-slate uppercase tracking-wider font-mono">
-            No works
-          </div>
+          <div className="sidebar-empty">{query ? 'no matches' : 'no documents yet'}</div>
         ) : (
           filtered.map((chat) => (
             <div
               key={chat.id}
+              className={`doc-item ${chat.id === activeChatId ? 'active' : ''}`}
               onClick={() => setActiveChat(chat.id)}
-              className={`sidebar-item ${chat.id === activeChatId ? 'active' : ''}`}
             >
-              <div className="w-3 h-3 rounded-full bg-slate/40 flex-shrink-0" />
-              <span className="sidebar-item-title">{chat.title}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deleteActiveChat();
-                }}
-                className="p-1 text-slate/40 hover:text-red-500 opacity-0 group-hover:opacity-100"
-                title="Delete"
-              >
-                <span className="h-3 w-3" style={{ borderTop: '1px solid currentColor', transform: 'rotate(45deg)' }} />
-              </button>
+              <div className="doc-item-top">
+                <span className="doc-item-title">
+                  {chat.title && chat.title !== 'untitled' ? chat.title : 'untitled'}
+                </span>
+                <button
+                  className="doc-item-delete"
+                  title="Delete"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteChat(chat.id);
+                  }}
+                >
+                  <X size={12} strokeWidth={1.75} />
+                </button>
+              </div>
+              <div className="doc-item-meta">
+                {wordCount(chat)} words · {timeAgo(chat.updatedAt)}
+              </div>
             </div>
           ))
         )}
       </div>
 
-      <div className="app-footer">
-        theta v0.1.0
+      <div className="sidebar-foot">
+        <span>
+          <span className="status-dot" />
+          saved locally
+        </span>
+        <span>v0.1</span>
       </div>
     </div>
   );

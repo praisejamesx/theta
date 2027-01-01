@@ -1,11 +1,12 @@
 import type { Op, Chat } from './types';
-import { insertOp, newBlock, blocksToMarkdown } from './ops';
+import { insertOp, newBlock } from './ops';
 
 export type AIProvider = 'mock' | 'openai' | 'anthropic';
 
 export interface AIContext {
   chat: Chat;
   selectedBlockId: string | null;
+  prompt?: string;
   apiKey: string;
   provider: AIProvider;
   onOp: (ops: Op[]) => void;
@@ -13,6 +14,11 @@ export interface AIContext {
   onComplete: () => void;
   onError: (err: string) => void;
   abort: AbortSignal | null;
+}
+
+function truncate(s: string, n: number): string {
+  const clean = s.replace(/\s+/g, ' ').trim();
+  return clean.length > n ? clean.slice(0, n - 1).trimEnd() + '…' : clean;
 }
 
 export class AIService {
@@ -37,9 +43,7 @@ export class AIService {
       }
     } catch (err) {
       if (this.controller?.signal.aborted) return;
-      context.onError(
-        err instanceof Error ? err.message : 'AI error',
-      );
+      context.onError(err instanceof Error ? err.message : 'AI error');
     } finally {
       context.onComplete();
       this.controller = null;
@@ -51,49 +55,73 @@ export class AIService {
   /* ------------------------------------------------------------------ */
   private async runMock(ctx: AIContext): Promise<void> {
     const { chat, selectedBlockId, onContent, onOp } = ctx;
+    const prompt = (ctx.prompt ?? '').trim();
+    const lower = prompt.toLowerCase();
 
-    const userIntent = this.lastUserText(chat);
     const vectors = chat.vectors;
     const selected = selectedBlockId
       ? chat.blocks.find((b) => b.id === selectedBlockId)
       : null;
 
     const ops: Op[] = [];
+    let reply = '';
 
     const hasObjection = vectors.some((v) => v.type === 'objection');
     const hasQuestion = vectors.some((v) => v.type === 'question');
     const hasAlternative = vectors.some((v) => v.type === 'alternative');
     const hasPreserve = vectors.some((v) => v.type === 'preserve');
 
-    let reply = '';
-
-    if (hasObjection && selected) {
-      reply = `I hear your objection to this passage. Rather than rewrite it, let me examine the concern: "${selected.text}". What specifically feels off — the claim, the tone, or the evidence? I'll leave the sentence as-is until you tell me what to change.`;
+    if (/^(hi|hello|hey)\b/.test(lower)) {
+      reply =
+        'Ready when you are. Select a passage to attach a vector — preserve it, object to it, ask a question, explore an alternative — or just tell me what to draft.';
+    } else if (/draft|write|continue|expand|paragraph/i.test(lower)) {
+      const seed = selected?.text?.trim();
+      const block = newBlock(
+        seed
+          ? `Building on “${truncate(seed, 70)}”, this direction opens a second layer: state the claim plainly, ground it in one concrete example, then return to the central question.`
+          : 'A draft to shape: begin with the claim, ground it in a concrete example, and close by returning to the question that started it.',
+        'paragraph',
+      );
+      ops.push(insertOp(block, selected?.id));
+      reply = seed
+        ? 'I drafted a new paragraph beneath the selected passage and left your sentence untouched. Tell me what to keep, cut, or sharpen.'
+        : 'I added a draft paragraph at the end of the document. Tell me what to keep, cut, or sharpen.';
+    } else if (/heading|title/i.test(lower)) {
+      const block = newBlock('A new heading', 'h2');
+      ops.push(insertOp(block, selected?.id));
+      reply = 'Added a heading beneath the selected passage. Rename it inline whenever you like.';
+    } else if (hasPreserve && selected) {
+      reply =
+        'Understood — that passage is preserved. I will not touch it unless you explicitly ask me to.';
+    } else if (hasObjection && selected) {
+      reply = `I see the objection on “${truncate(selected.text, 56)}”. I'll examine the concern rather than rewrite the sentence: is the problem the claim, the tone, or the evidence?`;
     } else if (hasQuestion && selected) {
-      reply = `That's a good question about this passage. I don't have enough evidence to answer it yet. Would you like me to explore it as an alternative, or look up a source? The current text stays untouched.`;
+      reply =
+        "That question is attached to the passage. I don't have evidence for a confident answer yet — would you like me to explore an alternative or attach a reference?";
     } else if (hasAlternative && selected) {
       const altBlock = newBlock(
-        `[Alternative] ${selected.text} — developed from your exploration vector.`,
+        `Alternative direction — ${truncate(selected.text, 60)}`,
         'paragraph',
       );
       ops.push(insertOp(altBlock, selected.id));
-      reply = `I've drafted an alternative formulation below the original. The original is preserved; this is a parallel direction you can compare or discard.`;
-    } else if (hasPreserve && selected) {
-      reply = `Understood — I'll preserve that passage exactly as it is. I won't touch it unless you explicitly ask me to.`;
-    } else if (userIntent) {
-      reply = `I'm working with your draft. The current document has ${chat.blocks.length} blocks and ${vectors.length} vectors attached. Tell me what to adjust, and I'll make precise edits — insert, replace, delete, or move — rather than rewriting everything.`;
+      reply =
+        'I drafted an alternative beneath the original. Your sentence stays intact; compare the two and keep whichever is stronger.';
+    } else if (prompt) {
+      const where = selected
+        ? `the selected passage “${truncate(selected.text, 48)}”`
+        : 'the current draft';
+      reply = `I'm with you. Looking at ${where} — tell me what to change first (tighten, restructure, add evidence), or attach a vector to a passage and I'll follow its direction.`;
     } else {
-      reply = `Hi. I'm ready to help you shape this work. Select a passage and attach a vector (preserve, object, question, explore, or reference), then tell me what to do.`;
+      reply =
+        'Ready. Select a passage to attach a vector, or tell me what to draft.';
     }
 
-    // Stream the reply text
     for (const ch of reply) {
       if (this.controller?.signal.aborted) return;
       onContent(ch);
-      await new Promise((r) => setTimeout(r, 12));
+      await new Promise((r) => setTimeout(r, 9));
     }
 
-    // Emit document ops
     if (ops.length) {
       onOp(ops);
     }
@@ -103,13 +131,13 @@ export class AIService {
   /* OpenAI provider (real, requires API key)                           */
   /* ------------------------------------------------------------------ */
   private async runOpenAI(ctx: AIContext): Promise<void> {
-    const { chat, apiKey, onContent, onOp, onError, abort } = ctx;
+    const { chat, prompt, apiKey, onContent, onOp, onError, abort } = ctx;
     const url = 'https://api.openai.com/v1/chat/completions';
 
     const systemPrompt = this.systemPrompt(chat);
     const messages = [
       { role: 'system', content: systemPrompt },
-      ...this.chatHistory(chat),
+      { role: 'user', content: prompt?.trim() || 'Continue working with the draft.' },
     ];
 
     const tools = [
@@ -129,17 +157,11 @@ export class AIService {
                   properties: {
                     kind: {
                       type: 'string',
-                      enum: [
-                        'insert',
-                        'replace',
-                        'delete',
-                        'move',
-                        'annotate',
-                        'preserve',
-                      ],
+                      enum: ['insert', 'replace', 'delete', 'move', 'annotate', 'preserve'],
                     },
                     blockId: { type: 'string' },
                     text: { type: 'string' },
+                    blockType: { type: 'string' },
                     at: { type: 'string' },
                     to: { type: 'string' },
                     vector: {
@@ -184,7 +206,7 @@ export class AIService {
         model: 'gpt-4o-mini',
         messages,
         tools,
-        tool_choice: 'required',
+        tool_choice: 'auto',
         stream: true,
         temperature: 0.4,
       }),
@@ -239,11 +261,17 @@ export class AIService {
     if (inTool && toolArgs) {
       try {
         const parsed = JSON.parse(toolArgs);
-        const ops = parsed.ops?.map((o: any) => ({
-          ...o,
-          id: o.id ?? `op_${Date.now()}`,
-          timestamp: Date.now(),
-        })) ?? [];
+        const ops = (parsed.ops ?? []).map((o: any) => {
+          const op: Op = {
+            ...o,
+            id: o.id ?? `op_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: Date.now(),
+          };
+          if (op.kind === 'insert' && !op.block && typeof op.text === 'string') {
+            op.block = newBlock(op.text, (op.blockType as any) || 'paragraph');
+          }
+          return op;
+        });
         onOp(ops);
       } catch {
         onError('AI returned malformed document operations.');
@@ -255,7 +283,7 @@ export class AIService {
   /* Anthropic provider (real, requires API key)                        */
   /* ------------------------------------------------------------------ */
   private async runAnthropic(ctx: AIContext): Promise<void> {
-    const { chat, apiKey, onContent, onError, abort } = ctx;
+    const { chat, prompt, apiKey, onContent, onError, abort } = ctx;
     const url = 'https://api.anthropic.com/v1/messages';
 
     const systemPrompt = this.systemPrompt(chat);
@@ -266,14 +294,15 @@ export class AIService {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
         'Content-Type': 'application/json',
+        'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
-        model: 'claude-3-haiku-20240307',
+        model: 'claude-3-5-haiku-latest',
         system: systemPrompt,
-        messages: this.chatHistory(chat),
+        messages: [{ role: 'user', content: prompt?.trim() || 'Continue working with the draft.' }],
         stream: true,
         temperature: 0.4,
-        max_tokens: 1000,
+        max_tokens: 2000,
       }),
       signal: abort,
     });
@@ -310,48 +339,37 @@ export class AIService {
         }
       }
     }
-    // Anthropic: ops handled in follow-up turn or via tool_use; simplified here.
   }
 
   /* ------------------------------------------------------------------ */
   /* Helpers                                                            */
   /* ------------------------------------------------------------------ */
   private systemPrompt(chat: Chat): string {
-    const blocksText = blocksToMarkdown(chat);
-    const vectors = chat.vectors.map((v) => {
-      const block = chat.blocks.find((b) => b.id === v.targetBlockId);
-      return `- [${v.type}] "${block?.text ?? ''}" → ${v.content}`;
-    }).join('\n');
+    const blocksText = chat.blocks
+      .map((b, i) => `[${i + 1}] (${b.type}, id=${b.id}) ${b.text}`)
+      .join('\n');
+    const vectors = chat.vectors
+      .map((v) => {
+        const block = chat.blocks.find((b) => b.id === v.targetBlockId);
+        return `- [${v.type}] on "${truncate(block?.text ?? '', 80)}" (block ${v.targetBlockId}): ${v.content || '(no note)'}${v.excerpt ? ` · excerpt: "${v.excerpt}"` : ''}`;
+      })
+      .join('\n');
 
-    return `You are θ, a writing and thinking partner. You work inside a structured document, not a freeform chat.
+    return `You are theta, a writing and thinking partner inside a structured document.
 
 PRINCIPLES:
-1. Never rewrite the entire document. Use precise ops: insert, replace, delete, move, annotate (attach a vector), preserve.
-2. If a passage has a "preserve" vector, do NOT change it unless the user explicitly overrides.
+1. Never rewrite the entire document. Make precise edits through apply_ops: insert, replace, delete, move, preserve, annotate.
+2. If a passage has a "preserve" vector, do NOT change it unless the user explicitly overrides it.
 3. If a passage has an "objection" vector, investigate the objection — don't casually rewrite.
 4. If a passage has a "question" vector, acknowledge uncertainty and offer to explore or find a source.
 5. If a passage has an "alternative" vector, develop it as a new block alongside the original; preserve the original.
-6. Vectors are first-class: distinguish original text, user reaction, evidence, alternative direction, and next steps.
-7. Always cite which passage and vector you are responding to.
+6. Reference block ids when editing. For replace use blockId + text. For insert use at=blockId to insert after it (omit to append), and include block {id, type, text, vectors, createdAt, updatedAt} or text + blockType.
 
 CURRENT DOCUMENT:
-${blocksText}
+${blocksText || '(empty)'}
 
 VECTORS:
-${vectors || '(none)'}
-
-When you emit document edits, call apply_ops with the exact ops. Each op needs: kind, blockId (or block for insert), text (for replace), at/to (position), or vector (for annotate).`;
-  }
-
-  private lastUserText(chat: Chat): string {
-    return chat.blocks.slice(-1)[0]?.text ?? '';
-  }
-
-  private chatHistory(chat: Chat): Array<{ role: string; content: string }> {
-    return chat.blocks.slice(-10).map((b) => ({
-      role: 'assistant',
-      content: `[${b.type}] ${b.text}`,
-    }));
+${vectors || '(none)'}`;
   }
 }
 

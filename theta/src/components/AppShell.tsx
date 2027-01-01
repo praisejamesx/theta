@@ -1,89 +1,148 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Conversation } from './Conversation';
 import { Document } from './Document';
 import { ThetaLogo } from './ThetaLogo';
-import { Menu, Settings } from 'lucide-react';
-import { useStoreActions } from '../core/store';
+import { GeoBackdrop } from './GeoBackdrop';
+import { PanelLeft, Settings, Undo2 } from 'lucide-react';
+import { useStoreActions, useActiveChat } from '../core/store';
 
 export default function AppShell() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const { openSettings } = useStoreActions();
+  const { openSettings, undo } = useStoreActions();
+  const chat = useActiveChat();
+
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      return localStorage.getItem('theta:sidebarOpen') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const v = Number(localStorage.getItem('theta:sidebarWidth'));
+    return v >= 200 && v <= 380 ? v : 256;
+  });
+  const [railWidth, setRailWidth] = useState(() => {
+    const v = Number(localStorage.getItem('theta:railWidth'));
+    return v >= 300 && v <= 560 ? v : 372;
+  });
+  const [resizing, setResizing] = useState<'sidebar' | 'rail' | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('theta:sidebarOpen', sidebarOpen ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [sidebarOpen]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('theta:sidebarWidth', String(sidebarWidth));
+    } catch {
+      /* ignore */
+    }
+  }, [sidebarWidth]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('theta:railWidth', String(railWidth));
+    } catch {
+      /* ignore */
+    }
+  }, [railWidth]);
+
+  const startSidebarResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    setResizing('sidebar');
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(Math.min(380, Math.max(200, startW + ev.clientX - startX)));
+    };
+    const onUp = () => {
+      setResizing(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startRailResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    setResizing('rail');
+    const startX = e.clientX;
+    const startW = railWidth;
+    const onMove = (ev: PointerEvent) => {
+      setRailWidth(Math.min(560, Math.max(300, startW - (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      setResizing(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const docTitle = chat?.title && chat.title !== 'untitled' ? chat.title : 'untitled';
 
   return (
     <div className="app">
-      <div className="moodboard">
-        {/* Euclidean perfect circles */}
-        <div className="moodboard-circle euclid-1" />
-        <div className="moodboard-circle euclid-2" />
-        <div className="moodboard-circle euclid-3" />
-
-        {/* Archimedean spiral arcs */}
-        <div className="moodboard-arc arch-1" />
-        <div className="moodboard-arc arch-2" />
-
-        {/* Riemannian curved latitude lines */}
-        <div className="moodboard-riemann riemann-1" />
-        <div className="moodboard-riemann riemann-2" />
-
-        {/* Ptolemaic epicycles - small circles on deferents */}
-        <div className="moodboard-epicycle epicycle-1" />
-        <div className="moodboard-epicycle epicycle-2" />
-        <div className="moodboard-epicycle epicycle-3" />
-
-        {/* Ptolemaic spokes */}
-        <div className="moodboard-spoke spoke-1" />
-        <div className="moodboard-spoke spoke-2" />
-        <div className="moodboard-spoke spoke-3" />
-
-        {/* Technical drawing lines */}
-        <div className="moodboard-line line-1" />
-        <div className="moodboard-line line-2" />
-        <div className="moodboard-line line-3" />
-
-        {/* Golden ratio spiral nodes */}
-        <div className="moodboard-node node-1" />
-        <div className="moodboard-node node-2" />
-        <div className="moodboard-node node-3" />
-        <div className="moodboard-node node-4" />
-        <div className="moodboard-node node-5" />
-      </div>
+      <GeoBackdrop />
 
       <header className="app-header">
         <div className="header-left">
           <button
-            className="btn-icon"
+            className="icon-btn"
             onClick={() => setSidebarOpen((o) => !o)}
+            title="Toggle sidebar"
             aria-label="Toggle sidebar"
           >
-            <Menu className="h-5 w-5" />
+            <PanelLeft size={16} strokeWidth={1.75} />
           </button>
-          <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
-            <ThetaLogo size={26} />
-            <span className="logo-word">theta</span>
+          <div className="brand">
+            <ThetaLogo size={22} />
+            <span className="brand-word">theta</span>
+          </div>
+          <span className="header-sep" />
+          <div className="header-crumb">
+            <span className="crumb-doc">document</span>
+            <span className="crumb-slash">/</span>
+            <span className="crumb-title">{docTitle}</span>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            className="btn-icon"
-            onClick={openSettings}
-            title="Settings"
-          >
-            <Settings className="h-5 w-5" />
+        <div className="header-right">
+          <button className="icon-btn" onClick={undo} title="Undo last change">
+            <Undo2 size={15} strokeWidth={1.75} />
+          </button>
+          <button className="icon-btn" onClick={openSettings} title="Settings">
+            <Settings size={15} strokeWidth={1.75} />
           </button>
         </div>
       </header>
 
       <div className="app-body">
-        {sidebarOpen && <aside className="sidebar"><Sidebar /></aside>}
+        {sidebarOpen && (
+          <aside className="sidebar" style={{ width: sidebarWidth }}>
+            <Sidebar />
+            <div
+              className={`resize-handle ${resizing === 'sidebar' ? 'dragging' : ''}`}
+              onPointerDown={startSidebarResize}
+            />
+          </aside>
+        )}
 
-        <div className="document-pane">
+        <main className="document-pane">
           <Document />
-        </div>
+        </main>
 
-        <div className="conversation-pane">
+        <aside className="conversation-pane" style={{ width: railWidth }}>
           <Conversation />
-        </div>
+          <div
+            className={`resize-handle rail ${resizing === 'rail' ? 'dragging' : ''}`}
+            onPointerDown={startRailResize}
+          />
+        </aside>
       </div>
     </div>
   );

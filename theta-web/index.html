@@ -1,147 +1,387 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>θ — Theta. Precision of interaction.</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <div class="tech-grid">
-    <header class="header">
-      <div class="container">
-        <div class="logo">
-          <div class="logo-mark">θ</div>
-          <div class="logo-word">theta</div>
-        </div>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>theta — a writing surface for thought</title>
+    <meta name="theme-color" content="#050505" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2308080a'/%3E%3Cg transform='translate(8 8) scale(1.5) rotate(-5 16 16)' fill='none' stroke='%23f5f5f5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.6 6.4C18.2 4.5 13.2 4.6 9.5 7.2 5.7 9.9 3.7 14.3 4.4 18.6 5.2 23.4 9.6 27.2 15.2 27.4 20.6 27.6 25.4 24.6 27 20.2 28 17.2 27.8 13.4 26.2 10.6 25.7 9.7 25.1 8.9 24.4 8.3' stroke-width='2.1'/%3E%3Cpath d='M2.2 18.3C6.1 18.3 7.6 12.2 12.4 12.2 16.3 12.2 17.8 17.8 21.6 17.8 25.4 17.8 26.8 11.6 30.2 9.8' stroke-width='2.3'/%3E%3C/g%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- theta mark -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="theta-mark" viewBox="0 0 32 32">
+        <g transform="rotate(-5 16 16)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 21.6 6.4 C 18.2 4.5, 13.2 4.6, 9.5 7.2 C 5.7 9.9, 3.7 14.3, 4.4 18.6 C 5.2 23.4, 9.6 27.2, 15.2 27.4 C 20.6 27.6, 25.4 24.6, 27 20.2 C 28 17.2, 27.8 13.4, 26.2 10.6 C 25.7 9.7, 25.1 8.9, 24.4 8.3" stroke-width="2.1" />
+          <path d="M 2.2 18.3 C 6.1 18.3, 7.6 12.2, 12.4 12.2 C 16.3 12.2, 17.8 17.8, 21.6 17.8 C 25.4 17.8, 26.8 11.6, 30.2 9.8" stroke-width="2.3" />
+        </g>
+      </symbol>
+    </svg>
+
+    <!-- technical drawing backdrop -->
+    <svg class="geo" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <g stroke="currentColor" fill="none" stroke-width="1">
+        <g transform="translate(1150 200)" opacity="0.2">
+          <circle r="64" />
+          <circle r="116" />
+          <circle r="186" />
+          <circle r="262" />
+          <circle r="340" stroke-dasharray="1 7" />
+          <line x1="-340" y1="0" x2="340" y2="0" />
+          <line x1="0" y1="-340" x2="0" y2="340" />
+          <line x1="-186" y1="-186" x2="186" y2="186" stroke-dasharray="1 6" />
+          <line x1="-186" y1="186" x2="186" y2="-186" stroke-dasharray="1 6" />
+          <circle cx="70" cy="-118" r="34" />
+          <circle cx="-190" cy="140" r="22" />
+          <circle r="3" fill="currentColor" stroke="none" />
+        </g>
+        <g transform="translate(20 905)" opacity="0.18">
+          <ellipse rx="500" ry="236" />
+          <ellipse rx="400" ry="184" />
+          <ellipse rx="310" ry="136" />
+          <ellipse rx="230" ry="92" />
+          <ellipse rx="152" ry="54" />
+        </g>
+        <g transform="translate(60 640)" opacity="0.2">
+          <rect x="0" y="0" width="322" height="199" />
+          <line x1="199" y1="0" x2="199" y2="199" />
+          <line x1="199" y1="123" x2="322" y2="123" />
+          <path d="M 0 199 A 199 199 0 0 1 199 0 A 123 123 0 0 1 322 123 A 76 76 0 0 1 246 199 A 47 47 0 0 1 199 152" stroke-width="1.2" />
+        </g>
+        <g opacity="0.14">
+          <circle cx="860" cy="560" r="250" />
+          <circle cx="860" cy="560" r="196" stroke-dasharray="1 7" />
+          <circle cx="860" cy="560" r="64" />
+          <line x1="580" y1="560" x2="1140" y2="560" stroke-dasharray="1 8" />
+          <line x1="860" y1="280" x2="860" y2="840" stroke-dasharray="1 8" />
+        </g>
+        <g fill="currentColor" stroke="none" font-family="'JetBrains Mono', monospace" font-size="8.5" letter-spacing="0.18em" opacity="0.5">
+          <text x="60" y="624">fig. i — golden section φ = 1.618</text>
+          <text x="1010" y="120">ptolemy · deferent r = 262</text>
+          <text x="80" y="878">riemann · latitude foliation</text>
+          <text x="900" y="856">θ / 01 · ε → 0</text>
+        </g>
+      </g>
+    </svg>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="#top">
+          <svg class="mark" viewBox="0 0 32 32"><use href="#theta-mark" /></svg>
+          <span class="brand-word">theta</span>
+        </a>
         <nav class="nav">
-          <a href="#what" class="nav-link">What θ is</a>
-          <a href="#how" class="nav-link">How it works</a>
-          <a href="#download" class="nav-link">Download</a>
+          <a href="#page">the page</a>
+          <a href="#vectors">vectors</a>
+          <a href="#conversation">conversation</a>
+          <a href="#principles">principles</a>
         </nav>
+        <a class="btn btn-primary btn-sm" href="http://localhost:1420">open theta</a>
       </div>
     </header>
 
-    <section class="hero">
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <p class="kicker">A chat-native environment for developing thought into finished work.</p>
-          <h1>Precision of interaction.<br/><span class="accent">The document is the work in progress.</span></h1>
-          <p class="lead">
-            θ lets you address individual sentences, attach independent context
-            (vectors) to any passage, and direct the AI at the level of ideas —
-            not just broad prompts.
-          </p>
-          <div class="hero-actions">
-            <a href="#download" class="btn btn-primary">Download for desktop</a>
-            <a href="#what" class="btn btn-outline">Try the web preview</a>
-          </div>
-        </div>
-        <div class="hero-preview">
-          <div class="preview-frame">
-            <div class="preview-sidebar">Works · Essay on attention · Draft proposal</div>
-            <div class="preview-main">
-              <div class="meta">USER · 14:32</div>
-              <div class="msg user">I object to this sentence — it overclaims.</div>
-              <div class="meta">THETA · 14:32</div>
-              <div class="msg ai">Understood. I'll leave it as-is and investigate the objection rather than rewrite it.</div>
+    <main id="top">
+      <!-- ============ HERO ============ -->
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">a writing surface for thought</p>
+            <h1>A quiet page.<br /><em>A mind beside it.</em></h1>
+            <p class="lead">
+              theta is a document you write in, and a conversation that happens beside it.
+              Select a passage, attach the context it deserves, and direct the work at the
+              level of ideas — not broad prompts.
+            </p>
+            <div class="actions">
+              <a class="btn btn-primary" href="http://localhost:1420">open the workspace</a>
+              <a class="btn" href="#vectors">see how it works</a>
             </div>
-            <div class="preview-doc">
-              <div class="doc-block preserved">The original sentence stays untouched.</div>
-              <div class="chip objection">⚠️ Objection</div>
-              <div class="doc-block">Alternative formulation drafted below.</div>
+            <div class="spec-row">
+              <span>local-first</span><i></i>
+              <span>bring your own key</span><i></i>
+              <span>markdown export</span>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <section id="what" class="section">
-      <div class="container">
-        <h2 class="section-title">What θ is</h2>
-        <p class="section-intro">
-          θ (Theta) is minimal, chat-native software where a person and an AI
-          develop a piece of work together. Conversation, composition, context,
-          and precise user direction in one continuous workspace.
-        </p>
-        <div class="grid grid-3">
-          <div class="card">
-            <h3>The work in progress</h3>
-            <p>A single, evolving document — not a transcript, not a library. The AI edits through structured operations (insert, replace, delete, move, preserve), never blind rewrites.</p>
-          </div>
-          <div class="card">
-            <h3>Vectors</h3>
-            <p>Attach independent context to any passage: an objection, a question, an alternative, a reference, a file, or a URL. One passage can carry many vectors, each with its own purpose.</p>
-          </div>
-          <div class="card">
-            <h3>You stay in control</h3>
-            <p>Interrupt generation, redirect mid-process, preserve sections while changing others, branch alternatives, and return to earlier directions. Your intent governs the AI.</p>
+          <!-- app preview -->
+          <div class="preview" aria-hidden="true">
+            <div class="preview-top">
+              <svg class="mark sm" viewBox="0 0 32 32"><use href="#theta-mark" /></svg>
+              <span class="pv-word">theta</span>
+              <span class="pv-crumb">document / on precision</span>
+              <span class="pv-ring"></span>
+            </div>
+            <div class="preview-body">
+              <aside class="pv-side">
+                <div class="pv-search">search documents</div>
+                <div class="pv-new">+ Start new</div>
+                <div class="pv-doc active"><b>on precision</b><span>288 words · now</span></div>
+                <div class="pv-doc"><b>against the outline</b><span>120 words · 2h</span></div>
+                <div class="pv-doc"><b>notes on attention</b><span>64 words · 1d</span></div>
+                <div class="pv-foot"><span class="dot"></span>saved locally</div>
+              </aside>
+              <div class="pv-page">
+                <div class="pv-title">on precision</div>
+                <div class="pv-meta">288 words <i></i> 1,604 characters <i></i> 2 min read</div>
+                <h2>On precision</h2>
+                <p>
+                  Writing is thinking made visible. A sentence is not a container for an idea;
+                  it is the idea, tested under the pressure of being read.
+                </p>
+                <blockquote>
+                  The document should stay quiet enough to hear the thought, and precise
+                  enough to act on it.
+                </blockquote>
+                <div class="pv-chip">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                  <b>preserve</b> keep this sentence exactly as written
+                </div>
+                <p>
+                  Every passage can carry its own context — an objection, a question, an
+                  alternative — attached directly to the words it concerns.
+                </p>
+              </div>
+              <aside class="pv-chat">
+                <div class="pv-chat-head"><span>theta</span><em>ready</em></div>
+                <div class="pv-msg user">I object to this sentence — it overclaims.</div>
+                <div class="pv-msg-ai">
+                  <span class="pv-author">theta</span>
+                  <p>I see the objection. I'll examine the claim rather than rewrite the sentence — is the problem the assertion or the evidence?</p>
+                  <div class="pv-ops"><span>revised passage</span><span>attached vector</span></div>
+                </div>
+                <div class="pv-composer">Message theta…<span class="pv-send">↑</span></div>
+              </aside>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="how" class="section bg-dark">
-      <div class="container">
-        <h2 class="section-title">How it works</h2>
-        <div class="steps">
-          <div class="step">
-            <div class="step-num">1</div>
-            <h3>Select a passage</h3>
-            <p>Click any sentence in the conversation or working document.</p>
+      <!-- ============ THE PAGE ============ -->
+      <section id="page" class="section">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="num">01</span>
+            <h2>The page comes first.</h2>
+            <p>
+              A real writing surface — editorial type, generous measure, proper structure
+              when you want it, silence when you don't. No sidebars of noise inside the page.
+            </p>
           </div>
-          <div class="step">
-            <div class="step-num">2</div>
-            <h3>Attach a vector</h3>
-            <p>Preserve it, object to it, question it, explore an alternative, or attach a source/URL.</p>
-          </div>
-          <div class="step">
-            <div class="step-num">3</div>
-            <h3>Direct the AI</h3>
-            <p>The AI sees that passage and its vectors as context — and makes precise, reversible edits rather than rewriting everything.</p>
+          <div class="grid-3">
+            <article class="card">
+              <span class="card-num">type</span>
+              <h3>Set for reading</h3>
+              <p>
+                Newsreader serif at a 68-character measure, optical sizes, real italics.
+                Headings, quotes, and code inherit the same quiet rhythm instead of shouting
+                over it.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-num">structure</span>
+              <h3>Structure on demand</h3>
+              <p>
+                Headings, bulleted and numbered lists, blockquotes, code blocks, dividers,
+                bold, italic, inline code, links — with markdown shortcuts as you type and a
+                gutter to turn any block into another.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-num">ownership</span>
+              <h3>Yours to keep</h3>
+              <p>
+                Every edit is an operation in a local log. Documents live on your machine,
+                export as clean markdown, and never leave without your say.
+              </p>
+            </article>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="download" class="section">
-      <div class="container">
-        <h2 class="section-title">Download</h2>
-        <p class="section-intro">
-          Desktop app — light, fast, local-first. Web preview coming soon.
-          Mobile later.
-        </p>
-        <div class="download-grid">
-          <div class="card download-card">
-            <h3>macOS / Windows</h3>
-            <p class="text-muted">Tauri desktop app. BYO API key or use mock mode.</p>
-            <a href="#" class="btn btn-primary mt-3 block text-center">Download θ (coming soon)</a>
+      <!-- ============ VECTORS ============ -->
+      <section id="vectors" class="section section-tight">
+        <div class="wrap vectors-grid">
+          <div class="vectors-copy">
+            <div class="section-head left">
+              <span class="num">02</span>
+              <h2>Context, attached to the exact words.</h2>
+              <p>
+                Select a phrase inside the document and a small instrument appears. Mark the
+                passage as preserved, raise an objection, ask a question, open an alternative,
+                attach a source. Each vector carries its own note and excerpt, and theta reads
+                them before touching a word.
+              </p>
+            </div>
+            <div class="vector-demo">
+              <p class="vd-text">
+                A sentence is not a container for an idea;
+                <mark>it is the idea, tested under the pressure of being read.</mark>
+              </p>
+              <div class="vd-toolbar">
+                <span class="vd-btn">B</span>
+                <span class="vd-btn"><i>I</i></span>
+                <span class="vd-btn">`</span>
+                <span class="vd-sep"></span>
+                <span class="vd-label">vector</span>
+                <span class="vd-btn on">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                </span>
+                <span class="vd-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M5.7 5.7l12.6 12.6" /></svg>
+                </span>
+                <span class="vd-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.2 9.3a2.9 2.9 0 1 1 4 2.7c-.8.4-1.2 1-1.2 1.8" /><circle cx="12" cy="17.2" r=".6" fill="currentColor" /></svg>
+                </span>
+                <span class="vd-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="12" r="2.2" /><path d="M6 7.2v9.6M8.2 5H12a3 3 0 0 1 3 3v1.8M8.2 19H12a3 3 0 0 0 3-3v-1.8" /></svg>
+                </span>
+                <span class="vd-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5" /></svg>
+                </span>
+                <span class="vd-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z" /></svg>
+                </span>
+              </div>
+              <div class="vd-form">
+                <span class="vd-form-title">preserve</span>
+                <div class="vd-form-quote">“it is the idea, tested under the pressure of being read.”</div>
+                <div class="vd-form-input">keep this sentence exactly as written</div>
+                <div class="vd-form-actions">
+                  <span class="vd-cancel">cancel</span>
+                  <span class="vd-attach">✓ attach preserve</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="card download-card">
-            <h3>Web preview</h3>
-            <p class="text-muted">Static landing. Full web app builds from the same code.</p>
-            <a href="#" class="btn btn-outline mt-3 block text-center">Open web preview</a>
+
+          <div class="vectors-list">
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0h2" /></svg></span>
+              <div><h3>preserve</h3><p>Hands off. theta will not touch this passage unless you say so.</p></div>
+            </div>
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M5.7 5.7l12.6 12.6" /></svg></span>
+              <div><h3>objection</h3><p>Something here is wrong. Investigate the concern — don't silently rewrite it.</p></div>
+            </div>
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.2 9.3a2.9 2.9 0 1 1 4 2.7c-.8.4-1.2 1-1.2 1.8" /><circle cx="12" cy="17.2" r=".6" fill="currentColor" /></svg></span>
+              <div><h3>question</h3><p>A doubt worth holding open. theta acknowledges uncertainty or goes looking for a source.</p></div>
+            </div>
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="12" r="2.2" /><path d="M6 7.2v9.6M8.2 5H12a3 3 0 0 1 3 3v1.8M8.2 19H12a3 3 0 0 0 3-3v-1.8" /></svg></span>
+              <div><h3>alternative</h3><p>Develop a parallel direction beneath the original, preserving it for comparison.</p></div>
+            </div>
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5" /></svg></span>
+              <div><h3>reference</h3><p>Attach a source URL or file so the passage remembers where it came from.</p></div>
+            </div>
+            <div class="vrow">
+              <span class="vicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z" /></svg></span>
+              <div><h3>thought</h3><p>A passing idea, a note to self. Kept beside the words it occurred to you at.</p></div>
+            </div>
           </div>
         </div>
-        <div class="note">
-          θ does not train custom models. Your data is yours — export, delete,
-          or take it anywhere. Bring your own API key to avoid subsidising
-          inference.
+      </section>
+
+      <!-- ============ CONVERSATION ============ -->
+      <section id="conversation" class="section section-tight">
+        <div class="wrap conv-grid">
+          <div class="conv-copy">
+            <div class="section-head left">
+              <span class="num">03</span>
+              <h2>A collaborator, not an oracle.</h2>
+              <p>
+                The conversation runs in a calm rail beside the page. theta answers, streams,
+                and edits the document through precise operations — insert, replace, delete,
+                move — each one visible under its reply. You can stop it mid-sentence.
+              </p>
+            </div>
+            <ul class="ticks">
+              <li><span>01</span>Structured edits, never a blind rewrite of the page</li>
+              <li><span>02</span>Preserved passages stay preserved, by instruction and by design</li>
+              <li><span>03</span>Mock mode works immediately; add an OpenAI or Anthropic key when ready</li>
+            </ul>
+          </div>
+
+          <div class="chat-demo" aria-hidden="true">
+            <div class="cd-head"><span class="cd-brand"><svg class="mark xs" viewBox="0 0 32 32"><use href="#theta-mark" /></svg>theta</span><em>thinking</em></div>
+            <div class="cd-body">
+              <div class="cd-user">Draft an opening paragraph beneath the heading.</div>
+              <div class="cd-ai">
+                <span class="cd-author">theta</span>
+                <p>
+                  I drafted a new paragraph beneath the selected passage and left your sentence
+                  untouched. Tell me what to keep, cut, or sharpen.
+                </p>
+                <div class="cd-ops"><span>added passage</span></div>
+              </div>
+              <div class="cd-user">Tighten the second sentence only.</div>
+              <div class="cd-ai">
+                <span class="cd-author">theta</span>
+                <p>Tightened it in place and left the surrounding sentences as they were.</p>
+                <div class="cd-ops"><span>revised passage</span></div>
+              </div>
+            </div>
+            <div class="cd-composer">
+              <div class="cd-input">Message theta…</div>
+              <div class="cd-row"><span>on precision · enter to send</span><b>↑</b></div>
+            </div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <!-- ============ PRINCIPLES ============ -->
+      <section id="principles" class="section">
+        <div class="wrap">
+          <div class="principles">
+            <div class="principle">
+              <span class="card-num">local</span>
+              <h3>Your words stay on your machine.</h3>
+              <p>Documents are stored locally in IndexedDB with a local operation log. No account, no sync daemon, no telemetry.</p>
+            </div>
+            <div class="principle">
+              <span class="card-num">private</span>
+              <h3>No training on your work.</h3>
+              <p>theta does not build models from your drafts. Your API key stays in local storage and goes only to the provider you choose.</p>
+            </div>
+            <div class="principle">
+              <span class="card-num">portable</span>
+              <h3>Leave whenever you like.</h3>
+              <p>Every document exports as clean markdown. Delete a document and its operations go with it.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ CTA ============ -->
+      <section class="cta">
+        <div class="wrap cta-inner">
+          <div>
+            <p class="eyebrow">begin</p>
+            <h2>Ready when you are.</h2>
+          </div>
+          <a class="btn btn-primary btn-lg" href="http://localhost:1420">open theta <span>→</span></a>
+        </div>
+      </section>
+    </main>
 
     <footer class="footer">
-      <div class="container">
-        <div class="logo">
-          <div class="logo-mark">θ</div>
-          <div class="logo-word">theta</div>
-        </div>
-        <p class="text-muted text-xs">Theta v0.1.0 — prototype. Built to be refined autotelically.</p>
+      <div class="wrap footer-inner">
+        <a class="brand" href="#top">
+          <svg class="mark sm" viewBox="0 0 32 32"><use href="#theta-mark" /></svg>
+          <span class="brand-word">theta</span>
+        </a>
+        <span class="foot-note">v0.1 — local first. yours.</span>
       </div>
     </footer>
-  </div>
 
-  <script src="script.js"></script>
-</body>
+    <script src="script.js"></script>
+  </body>
 </html>

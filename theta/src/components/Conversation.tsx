@@ -1,12 +1,72 @@
-import { useState } from 'react';
-import {
-  useStoreActions,
-  useMessages,
-  useActiveChat,
-  useUI,
-} from '../core/store';
+import { useEffect, useRef, useState } from 'react';
+import { useStoreActions, useMessages, useActiveChat, useUI } from '../core/store';
 import { ai } from '../core/ai';
-import { Send, StopCircle } from 'lucide-react';
+import { ThetaLogo } from './ThetaLogo';
+import { ArrowUp, Square } from 'lucide-react';
+import type { Message, Op } from '../core/types';
+
+const SUGGESTIONS = [
+  'Draft an opening paragraph',
+  'Add a heading for the next section',
+  'Continue the thought',
+];
+
+function opLabel(kind: Op['kind']): string {
+  switch (kind) {
+    case 'insert':
+      return 'added passage';
+    case 'replace':
+      return 'revised passage';
+    case 'delete':
+      return 'removed passage';
+    case 'move':
+      return 'moved passage';
+    case 'setVector':
+    case 'annotate':
+      return 'attached vector';
+    case 'removeVector':
+      return 'removed vector';
+    case 'preserve':
+      return 'preserved';
+    default:
+      return kind;
+  }
+}
+
+function inline(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  while ((m = pattern.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const tok = m[0];
+    if (tok.startsWith('**')) out.push(<strong key={k++}>{tok.slice(2, -2)}</strong>);
+    else if (tok.startsWith('`')) out.push(<code key={k++}>{tok.slice(1, -1)}</code>);
+    else out.push(<em key={k++}>{tok.slice(1, -1)}</em>);
+    last = m.index + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function renderMessage(content: string): React.ReactNode {
+  const blocks = content.trim().split(/\n{2,}/);
+  return blocks.map((b, i) => {
+    const lines = b.split('\n');
+    if (lines.length > 1 && lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+      return (
+        <ul key={i}>
+          {lines.map((l, j) => (
+            <li key={j}>{inline(l.replace(/^\s*[-*]\s+/, ''))}</li>
+          ))}
+        </ul>
+      );
+    }
+    return <p key={i}>{inline(b)}</p>;
+  });
+}
 
 export function Conversation() {
   const [input, setInput] = useState('');
@@ -15,123 +75,173 @@ export function Conversation() {
   const activeChat = useActiveChat();
   const {
     addUserMessage,
-    addAssistantMessage,
+    beginAssistantMessage,
+    appendAssistantContent,
+    attachAssistantOps,
     setGenerating,
     setAbortController,
+    save,
   } = useStoreActions();
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || !activeChat) return;
-    const text = input;
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, ui.isGenerating]);
+
+  useEffect(() => {
+    const el = taRef.current;
+    if (el) {
+      el.style.height = 'auto';
+      el.style.height = Math.min(150, el.scrollHeight) + 'px';
+    }
+  }, [input]);
+
+  const send = async (raw?: string) => {
+    const text = (raw ?? input).trim();
+    if (!text || !activeChat || ui.isGenerating) return;
     setInput('');
     addUserMessage(text);
+    beginAssistantMessage();
     setGenerating(true);
-
     const ctrl = new AbortController();
     setAbortController(ctrl);
 
     await ai.stream({
       chat: activeChat,
       selectedBlockId: ui.selectedBlockId,
+      prompt: text,
       apiKey: ui.apiKey,
       provider: ui.provider,
-      onOp: (ops) => {
-        addAssistantMessage('', ops);
-      },
-      onContent: () => {},
+      onOp: (ops) => attachAssistantOps(ops),
+      onContent: (chunk) => appendAssistantContent(chunk),
       onComplete: () => {
         setGenerating(false);
         setAbortController(null);
+        void save();
       },
       onError: (err) => {
-        addAssistantMessage(`Error: ${err}`);
-        setGenerating(false);
-        setAbortController(null);
+        appendAssistantContent(`\n\n[${err}]`);
       },
       abort: ctrl.signal,
     });
   };
 
-  const handleInterrupt = () => {
+  const stop = () => {
     ai.abort();
     setAbortController(null);
     setGenerating(false);
   };
 
+  const docTitle =
+    activeChat?.title && activeChat.title !== 'untitled' ? activeChat.title : 'untitled';
+
   return (
-    <div className="conversation-pane">
-      <div className="conversation-scroll">
-        {messages.length === 0 && (
-          <div className="conversation-empty">
-            Select a passage and attach a vector to begin.
-          </div>
-        )}
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`message ${m.role === 'user' ? 'message.user' : 'message.ai'}`}
-          >
-            <div className="message-meta">
-              {m.role === 'user' ? 'user' : 'theta'} &nbsp;·&nbsp; {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+    <>
+      <div className="conv-head">
+        <div className="conv-head-title">
+          <ThetaLogo size={15} />
+          <span>theta</span>
+        </div>
+        <span className={`conv-status ${ui.isGenerating ? 'busy' : ''}`}>
+          {ui.isGenerating ? 'thinking' : 'ready'}
+        </span>
+      </div>
+
+      <div className="conv-scroll" ref={scrollRef}>
+        {messages.length === 0 ? (
+          <div className="conv-empty">
+            <ThetaLogo size={30} />
+            <div className="conv-empty-title">What are we writing?</div>
+            <div className="conv-empty-sub">
+              Select text in the document to attach a vector — preserve, object, question,
+              explore — or ask theta to draft with you.
             </div>
-            <div className="message-content">{m.content}</div>
-            {m.role === 'assistant' && m.ops && m.ops.length > 0 && (
-              <div className="message-ops">
-                {m.ops.map((o) => (
-                  <span key={o.id} className="op-tag">{o.kind}</span>
-                ))}
+            <div className="conv-suggests">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} className="suggest" onClick={() => void send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((m: Message) =>
+            m.role === 'user' ? (
+              <div key={m.id} className="msg msg-user">
+                <div className="msg-user-bubble">{m.content}</div>
               </div>
-            )}
-          </div>
-        ))}
-        {ui.isGenerating && (
-          <div className="message message.ai">
-            <div className="message-content streaming-indicator">
-              <span className="dot"></span>
-              <span className="dot"></span>
-              <span className="dot"></span>
-              Drafting…
-            </div>
-          </div>
+            ) : (
+              <div key={m.id} className="msg msg-assistant">
+                <div className="msg-author">
+                  <ThetaLogo size={13} />
+                  <span>theta</span>
+                </div>
+                <div className="msg-body">
+                  {m.content ? (
+                    renderMessage(m.content)
+                  ) : ui.isGenerating ? (
+                    <span className="typing">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                  ) : m.ops && m.ops.length > 0 ? (
+                    <span className="msg-op-note">Updated the document.</span>
+                  ) : null}
+                </div>
+                {m.ops && m.ops.length > 0 && (
+                  <div className="msg-ops">
+                    {m.ops.map((o, i) => (
+                      <span key={`${o.id ?? 'op'}-${i}`} className="op-tag">
+                        {opLabel(o.kind)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ),
+          )
         )}
       </div>
 
-      <div className="conversation-input">
-        <form onSubmit={handleSend} className="input-wrapper">
+      <div className="conv-composer">
+        <div className="composer-box">
           <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Say what you think…"
-            className="message-input"
+            ref={taRef}
+            className="composer-input"
             rows={1}
+            value={input}
+            placeholder="Message theta…"
+            onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                handleSend(e as any);
+                void send();
               }
             }}
           />
-          {ui.isGenerating ? (
-            <button
-              type="button"
-              onClick={handleInterrupt}
-              className="interrupt-button"
-              title="Interrupt"
-            >
-              <StopCircle className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!input.trim()}
-              className="send-button"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          )}
-        </form>
+          <div className="composer-row">
+            <span className="composer-hint">{docTitle} · enter to send</span>
+            {ui.isGenerating ? (
+              <button className="stop-btn" onClick={stop} title="Stop">
+                <Square size={9} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                className="send-btn"
+                disabled={!input.trim()}
+                onClick={() => void send()}
+                title="Send"
+              >
+                <ArrowUp size={15} strokeWidth={2.2} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

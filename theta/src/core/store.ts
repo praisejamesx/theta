@@ -27,32 +27,48 @@ import {
 } from './ops';
 import { saveChat, loadChat, listChats, deleteChat as deleteChatPersisted } from './persistence';
 
+const EMPTY_MESSAGES: Message[] = [];
+
+function withMessages(chat: Chat): Chat {
+  return chat.messages ? chat : { ...chat, messages: [] };
+}
+
+function activeChatOf(state: { chats: Chat[]; activeChatId: ChatId | null }): Chat | null {
+  return state.chats.find((c) => c.id === state.activeChatId) ?? null;
+}
+
 export interface AppState {
   chats: Chat[];
   activeChatId: ChatId | null;
-  messages: Message[]; // messages for active chat
   ui: UIState;
 
   // actions
   createChat: (title?: string) => Chat;
   setActiveChat: (id: ChatId | null) => void;
-  deleteActiveChat: () => void;
+  deleteChat: (id: ChatId) => void;
   renameChat: (id: ChatId, title: string) => void;
+  renameActiveChat: (title: string) => void;
 
   // document ops
   applyOp: (op: Op) => void;
   applyOps: (ops: Op[]) => void;
   undo: () => void;
-  redo: () => void;
 
   // blocks
-  insertBlock: (text: string, type?: BlockType, at?: BlockId) => void;
-  replaceBlock: (blockId: BlockId, text: string) => void;
+  insertBlock: (text: string, type?: BlockType, at?: BlockId) => Block;
+  replaceBlock: (blockId: BlockId, text: string, blockType?: BlockType) => void;
+  convertBlock: (blockId: BlockId, type: BlockType, text?: string) => void;
   deleteBlock: (blockId: BlockId) => void;
   moveBlock: (blockId: BlockId, to: BlockId) => void;
 
   // vectors
-  attachVector: (type: VectorType, targetBlockId: BlockId, content: string, source?: any) => void;
+  attachVector: (
+    type: VectorType,
+    targetBlockId: BlockId,
+    content: string,
+    source?: { kind: 'url' | 'file'; value: string; title?: string },
+    excerpt?: string,
+  ) => void;
   removeVector: (vectorId: VectorId) => void;
 
   // selection
@@ -60,6 +76,9 @@ export interface AppState {
 
   // conversation
   addUserMessage: (content: string) => void;
+  beginAssistantMessage: () => void;
+  appendAssistantContent: (chunk: string) => void;
+  attachAssistantOps: (ops: Op[]) => void;
   addAssistantMessage: (content: string, ops?: Op[]) => void;
   setGenerating: (val: boolean) => void;
   setAbortController: (ctrl: AbortController | null) => void;
@@ -81,7 +100,6 @@ export const useStore = create<AppState>()(
     (set, get) => ({
       chats: [],
       activeChatId: null,
-      messages: [],
       ui: {
         selectedBlockId: null,
         activeVectorType: null,
@@ -92,80 +110,70 @@ export const useStore = create<AppState>()(
         provider: 'mock',
       },
 
-      createChat: (title = 'New work') => {
+      createChat: (title = 'untitled') => {
         const id = newId('chat');
         const now = Date.now();
-        const initial: Block = newBlock(
-          "Start typing here, or begin a conversation on the left. I'll help you shape this into something finished.",
-          'paragraph',
-        );
         const chat: Chat = {
           id,
           title,
           createdAt: now,
           updatedAt: now,
-          version: 1,
-          blocks: [initial],
+          version: 0,
+          blocks: [],
           vectors: [],
-          ops: [insertOp(initial)],
+          ops: [],
+          messages: [],
         };
         set((state) => ({
-          chats: [chat, ...state.chats],
+          chats: [withMessages(chat), ...state.chats],
           activeChatId: id,
-          messages: [],
         }));
         void get().save();
         return chat;
       },
 
       setActiveChat: (id) => {
-        set({ activeChatId: id, messages: [] });
-        if (id) {
-          const chat = get().chats.find((c) => c.id === id);
-          if (chat) {
-            // reconstruct messages from ops (simple: just show blocks as context)
-            set({ messages: [] });
-          }
+        set({ activeChatId: id });
+      },
+
+      deleteChat: (id) => {
+        const { chats, activeChatId } = get();
+        const remaining = chats.filter((c) => c.id !== id);
+        let nextActive = activeChatId;
+        if (activeChatId === id) {
+          nextActive = remaining[0]?.id ?? null;
+        }
+        set({ chats: remaining, activeChatId: nextActive });
+        void deleteChatPersisted(id);
+        if (remaining.length === 0) {
+          get().createChat();
         }
       },
 
-      deleteActiveChat: () => {
-        const { activeChatId, chats } = get();
-        if (!activeChatId) return;
-        set({
-          chats: chats.filter((c) => c.id !== activeChatId),
-          activeChatId: chats.find((c) => c.id !== activeChatId)?.id ?? null,
-          messages: [],
-        });
-        void deleteChatPersisted(activeChatId);
+      renameChat: (id, title) => {
+        set((state) => ({
+          chats: state.chats.map((c) =>
+            c.id === id ? { ...c, title, updatedAt: Date.now() } : c,
+          ),
+        }));
         void get().save();
       },
 
-      renameChat: (id, title) => {
-        set({
-          chats: get().chats.map((c) =>
-            c.id === id ? { ...c, title, updatedAt: Date.now() } : c,
-          ),
-        });
-        void get().save();
+      renameActiveChat: (title) => {
+        const active = activeChatOf(get());
+        if (active) get().renameChat(active.id, title);
       },
 
       applyOp: (op) => {
-        const { activeChatId, chats } = get();
-        if (!activeChatId) return;
-        const chat = chats.find((c) => c.id === activeChatId)!;
-        const next = applyOps(chat, [op]);
-        set({
-          chats: chats.map((c) => (c.id === activeChatId ? next : c)),
-        });
-        void get().save();
+        get().applyOps([op]);
       },
 
       applyOps: (ops) => {
         const { activeChatId, chats } = get();
         if (!activeChatId || ops.length === 0) return;
-        const chat = chats.find((c) => c.id === activeChatId)!;
-        const next = applyOps(chat, ops);
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
+        const next = applyOps(withMessages(chat), ops);
         set({
           chats: chats.map((c) => (c.id === activeChatId ? next : c)),
         });
@@ -175,7 +183,8 @@ export const useStore = create<AppState>()(
       undo: () => {
         const { activeChatId, chats } = get();
         if (!activeChatId) return;
-        const chat = chats.find((c) => c.id === activeChatId)!;
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
         const lastOps = chat.ops.slice(-1);
         if (lastOps.length === 0) return;
         const inverted = lastOps.map((op) => invertOp(op));
@@ -186,18 +195,21 @@ export const useStore = create<AppState>()(
         void get().save();
       },
 
-      redo: () => {
-        // Simple redo: not implemented separately; ops are append-only.
-        // Users can re-apply via conversation.
-      },
-
       insertBlock: (text, type = 'paragraph', at) => {
-        const op = insertOp(newBlock(text, type), at);
-        get().applyOp(op);
+        const block = newBlock(text, type);
+        get().applyOp(insertOp(block, at));
+        return block;
       },
 
-      replaceBlock: (blockId, text) => {
-        get().applyOp(replaceOp(blockId, text));
+      replaceBlock: (blockId, text, blockType) => {
+        get().applyOp(replaceOp(blockId, text, blockType));
+      },
+
+      convertBlock: (blockId, type, text) => {
+        const chat = activeChatOf(get());
+        const block = chat?.blocks.find((b) => b.id === blockId);
+        if (!block) return;
+        get().applyOp(replaceOp(blockId, text !== undefined ? text : block.text, type));
       },
 
       deleteBlock: (blockId) => {
@@ -208,11 +220,10 @@ export const useStore = create<AppState>()(
         get().applyOp(moveOp(blockId, to));
       },
 
-      attachVector: (type, targetBlockId, content, source) => {
-        const vector = newVector(type, targetBlockId, content);
+      attachVector: (type, targetBlockId, content, source, excerpt) => {
+        const vector = newVector(type, targetBlockId, content, undefined, excerpt);
         if (source) vector.source = source;
         get().applyOp(setVectorOp(vector));
-        // mark as active selection context
       },
 
       removeVector: (vectorId) => {
@@ -220,20 +231,107 @@ export const useStore = create<AppState>()(
       },
 
       selectBlock: (blockId) => {
-        set({ ui: { ...get().ui, selectedBlockId: blockId } });
+        set((state) => ({ ui: { ...state.ui, selectedBlockId: blockId } }));
       },
 
       addUserMessage: (content) => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
         const msg: Message = {
           id: newId('msg'),
           role: 'user',
           content,
           createdAt: Date.now(),
         };
-        set((state) => ({ messages: [...state.messages, msg] }));
+        set({
+          chats: chats.map((c) =>
+            c.id === activeChatId
+              ? { ...withMessages(c), messages: [...(c.messages ?? []), msg], updatedAt: Date.now() }
+              : c,
+          ),
+        });
+        void get().save();
+      },
+
+      beginAssistantMessage: () => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        const msg: Message = {
+          id: newId('msg'),
+          role: 'assistant',
+          content: '',
+          createdAt: Date.now(),
+          ops: [],
+        };
+        set({
+          chats: chats.map((c) =>
+            c.id === activeChatId
+              ? {
+                  ...withMessages(c),
+                  messages: [...(c.messages ?? []), msg],
+                  updatedAt: Date.now(),
+                }
+              : c,
+          ),
+        });
+      },
+
+      appendAssistantContent: (chunk) => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        set({
+          chats: chats.map((c) => {
+            if (c.id !== activeChatId) return c;
+            const msgs = [...(c.messages ?? [])];
+            let idx = -1;
+            for (let i = msgs.length - 1; i >= 0; i--) {
+              if (msgs[i].role === 'assistant') {
+                idx = i;
+                break;
+              }
+            }
+            if (idx === -1) {
+              msgs.push({
+                id: newId('msg'),
+                role: 'assistant',
+                content: chunk,
+                createdAt: Date.now(),
+                ops: [],
+              });
+            } else {
+              msgs[idx] = { ...msgs[idx], content: msgs[idx].content + chunk };
+            }
+            return { ...withMessages(c), messages: msgs, updatedAt: Date.now() };
+          }),
+        });
+      },
+
+      attachAssistantOps: (ops) => {
+        if (!ops.length) return;
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
+        const next = applyOps(withMessages(chat), ops);
+        const msgs = [...(next.messages ?? [])];
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i].role === 'assistant') {
+            msgs[i] = { ...msgs[i], ops: [...(msgs[i].ops ?? []), ...ops] };
+            break;
+          }
+        }
+        const final = { ...next, messages: msgs };
+        set({
+          chats: chats.map((c) => (c.id === activeChatId ? final : c)),
+        });
+        void get().save();
       },
 
       addAssistantMessage: (content, ops = []) => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
         const msg: Message = {
           id: newId('msg'),
           role: 'assistant',
@@ -241,10 +339,16 @@ export const useStore = create<AppState>()(
           createdAt: Date.now(),
           ops,
         };
-        set((state) => ({ messages: [...state.messages, msg] }));
-        if (ops.length) {
-          get().applyOps(ops);
-        }
+        let next = withMessages(chat);
+        next = {
+          ...next,
+          messages: [...(next.messages ?? []), msg],
+        };
+        if (ops.length) next = applyOps(next, ops);
+        set({
+          chats: chats.map((c) => (c.id === activeChatId ? next : c)),
+        });
+        void get().save();
       },
 
       setGenerating: (val) => {
@@ -276,25 +380,56 @@ export const useStore = create<AppState>()(
       },
 
       save: async () => {
-        const { activeChatId, chats } = get();
-        if (activeChatId) {
-          const chat = chats.find((c) => c.id === activeChatId);
-          if (chat) await saveChat(chat);
-        }
+        const chat = activeChatOf(get());
+        if (chat) await saveChat(chat);
       },
 
       load: async () => {
         const ids = await listChats();
+        const state = get();
         if (ids.length === 0) {
-          get().createChat();
+          if (state.chats.length === 0) {
+            state.createChat();
+          } else {
+            for (const c of state.chats) await saveChat(withMessages(c));
+          }
           return;
         }
-        const chat = await loadChat(ids[0]);
-        if (chat) {
-          set({ chats: [chat], activeChatId: chat.id, messages: [] });
-        } else {
-          get().createChat();
+        const loaded: Chat[] = [];
+        for (const id of ids) {
+          const c = await loadChat(id);
+          if (c) loaded.push(withMessages(c));
         }
+        if (loaded.length === 0) {
+          state.createChat();
+          return;
+        }
+        const isPristine = (c: Chat) =>
+          c.blocks.length === 0 &&
+          c.vectors.length === 0 &&
+          (c.messages?.length ?? 0) === 0 &&
+          (!c.title || c.title === 'untitled');
+        const loadedMap = new Map(loaded.map((c) => [c.id, c]));
+        const merged: Chat[] = [];
+        const seen = new Set<string>();
+        for (const c of state.chats) {
+          seen.add(c.id);
+          const l = loadedMap.get(c.id);
+          if (l) {
+            merged.push(c.updatedAt >= l.updatedAt ? c : l);
+          } else if (!isPristine(c)) {
+            merged.push(c);
+          }
+        }
+        for (const l of loaded) {
+          if (!seen.has(l.id)) merged.push(l);
+        }
+        const all = merged.sort((a, b) => b.updatedAt - a.updatedAt);
+        const activeId =
+          state.activeChatId && all.some((c) => c.id === state.activeChatId)
+            ? state.activeChatId
+            : all[0]?.id ?? null;
+        set({ chats: all, activeChatId: activeId });
       },
     }),
     {
@@ -306,7 +441,6 @@ export const useStore = create<AppState>()(
         ui: {
           apiKey: state.ui.apiKey,
           provider: state.ui.provider,
-          settingsOpen: state.ui.settingsOpen,
         },
       }),
     },
@@ -315,30 +449,33 @@ export const useStore = create<AppState>()(
 
 // convenience selectors
 export const useActiveChat = () =>
-  useStore((state) => {
-    const chat = state.chats.find((c) => c.id === state.activeChatId);
-    return chat ?? null;
-  });
-export const useMessages = () => useStore((state) => state.messages);
+  useStore((state) => state.chats.find((c) => c.id === state.activeChatId) ?? null);
+export const useMessages = () =>
+  useStore((state) => state.chats.find((c) => c.id === state.activeChatId)?.messages ?? EMPTY_MESSAGES);
 export const useUI = () => useStore((state) => state.ui);
 export const useChats = () => useStore((state) => state.chats);
 export const useStoreActions = () =>
   useStore((state) => ({
     createChat: state.createChat,
     setActiveChat: state.setActiveChat,
-    deleteActiveChat: state.deleteActiveChat,
+    deleteChat: state.deleteChat,
     renameChat: state.renameChat,
+    renameActiveChat: state.renameActiveChat,
     applyOp: state.applyOp,
     applyOps: state.applyOps,
     undo: state.undo,
     insertBlock: state.insertBlock,
     replaceBlock: state.replaceBlock,
+    convertBlock: state.convertBlock,
     deleteBlock: state.deleteBlock,
     moveBlock: state.moveBlock,
     attachVector: state.attachVector,
     removeVector: state.removeVector,
     selectBlock: state.selectBlock,
     addUserMessage: state.addUserMessage,
+    beginAssistantMessage: state.beginAssistantMessage,
+    appendAssistantContent: state.appendAssistantContent,
+    attachAssistantOps: state.attachAssistantOps,
     addAssistantMessage: state.addAssistantMessage,
     setGenerating: state.setGenerating,
     setAbortController: state.setAbortController,
