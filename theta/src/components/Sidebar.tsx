@@ -33,7 +33,7 @@ export function Sidebar() {
         onClick={() => createChat()}
         className="new-work-button"
       >
-        <Plus className="h-4 w-4" /> New work
+        <Plus className="h-4 w-4" /> Start new
       </button>
 
       <div className="sidebar-list">

@@ -61,15 +61,6 @@ export function Conversation() {
 
   return (
     <div className="conversation-pane">
-      <div className="conv-header">
-        <div className="conv-title">Conversation</div>
-        <div className="flex items-center gap-2">
-          <button className="btn-icon" title="New conversation">
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
       <div className="conversation-scroll">
         {messages.length === 0 && (
           <div className="conversation-empty">
