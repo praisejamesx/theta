@@ -9,8 +9,8 @@ import {
   blocksToMarkdown,
 } from '../core/ops';
 import {
-  Edit2, Trash2, Link as LinkIcon, Plus, Heading1, List, ListOrdered,
-  Quote, Code, Bold, Italic, FileText, Save, RotateCw, Maximize,
+  Edit2, Trash2, Link as LinkIcon, Plus, Heading1, Heading2, Heading3,
+  List, ListOrdered, Quote, Code, Bold, Italic, FileText, Save, Maximize, RotateCw,
 } from 'lucide-react';
 
 const VECTOR_ICONS: Record<string, React.ElementType> = {
@@ -56,31 +56,6 @@ export function Document() {
     a.download = `${chat.title.replace(/\s+/g, '_')}.md`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const setFormat = (fmt: 'heading' | 'paragraph' | 'list' | 'quote' | 'code' | 'bold' | 'italic') => {
-    if (!chat) return;
-    if (fmt === 'bold' || fmt === 'italic') {
-      // Inline formatting via markdown
-      const sel = window.getSelection();
-      const text = sel?.toString() || '';
-      if (!text) return;
-      const wrapped = fmt === 'bold' ? `**${text}**` : `*${text}*`;
-      replaceBlock(editingId || '', editingId ? '' : ''); // placeholder
-      setEditingId(null);
-      return;
-    }
-    replaceBlock(editingId || '', '');
-    setEditingId(null);
-    setFormatMenu(null);
-    // Change block type
-    const blocks = chat.blocks.map(b => b.id === editingId ? { ...b, type: fmt as any } : b);
-    // Not directly supported; simple type toggle
-    const target = chat.blocks.find(b => b.id === editingId);
-    if (target) {
-      replaceBlock(editingId, target.text);
-      // type change handled via block model elsewhere
-    }
   };
 
   return (
@@ -151,7 +126,7 @@ export function Document() {
                       }
                       if (e.key === 'Escape') setEditingId(null);
                     }}
-                    className="w-full min-h-[44px] px-3 py-2 border border-[#333] rounded bg-[#050505] text-[#fafafa] text-sm focus:outline-none focus:border-[#ffd23c]"
+                    className="w-full min-h-[44px] px-3 py-2 border border-[#333] rounded bg-[#050505] text-[#fafafa] text-sm focus:outline-none focus:border-[#fafafa]"
                     autoFocus
                   />
                   <button
@@ -174,13 +149,32 @@ export function Document() {
                           onClick={() => { setFormatMenu(null); if(block.id) replaceBlock(block.id, `# ${block.text}`); }}
                           className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
-                          <Heading1 className="h-3 w-3 mr-1" /> Heading
+                          <Heading1 className="h-3 w-3 mr-1" /> Heading 1
+                        </button>
+                        <button
+                          onClick={() => { setFormatMenu(null); if(block.id) replaceBlock(block.id, `## ${block.text}`); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <Heading2 className="h-3 w-3 mr-1" /> Heading 2
                         </button>
                         <button
                           onClick={() => { setFormatMenu(null); }}
                           className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
-                          <List className="h-3 w-3 mr-1" /> List
+                          <Heading3 className="h-3 w-3 mr-1" /> Heading 3
+                        </button>
+                        <div className="h-[1px] bg-[#1a1a1a] my-1.5" />
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <List className="h-3 w-3 mr-1" /> Bullet list
+                        </button>
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <ListOrdered className="h-3 w-3 mr-1" /> Numbered list
                         </button>
                         <button
                           onClick={() => { setFormatMenu(null); }}
@@ -192,7 +186,20 @@ export function Document() {
                           onClick={() => { setFormatMenu(null); }}
                           className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
                         >
-                          <Code className="h-3 w-3 mr-1" /> Code
+                          <Code className="h-3 w-3 mr-1" /> Code block
+                        </button>
+                        <div className="h-[1px] bg-[#1a1a1a] my-1.5" />
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <Bold className="h-3 w-3 mr-1" /> Bold
+                        </button>
+                        <button
+                          onClick={() => { setFormatMenu(null); }}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#fafafa] hover:bg-[#111] rounded w-full text-left"
+                        >
+                          <Italic className="h-3 w-3 mr-1" /> Italic
                         </button>
                       </div>
                     )}

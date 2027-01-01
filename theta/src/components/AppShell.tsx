@@ -61,13 +61,14 @@ export default function AppShell() {
       <div className="app-body">
         {sidebarOpen && <aside className="sidebar"><Sidebar /></aside>}
 
-        <div className="main-pane">
-          <div className="conversation">
-            <Conversation />
-          </div>
-          <div className="document-pane">
-            <Document />
-          </div>
+        {/* Document - CENTER / MAIN */}
+        <div className="document-pane">
+          <Document />
+        </div>
+
+        {/* Conversation - RIGHT RAIL */}
+        <div className="conversation-pane">
+          <Conversation />
         </div>
       </div>
     </div>

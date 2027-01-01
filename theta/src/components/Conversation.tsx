@@ -6,7 +6,7 @@ import {
   useUI,
 } from '../core/store';
 import { ai } from '../core/ai';
-import { Send, StopCircle } from 'lucide-react';
+import { Send, StopCircle, Plus } from 'lucide-react';
 
 export function Conversation() {
   const [input, setInput] = useState('');
@@ -60,7 +60,16 @@ export function Conversation() {
   };
 
   return (
-    <div className="conversation">
+    <div className="conversation-pane">
+      <div className="conv-header">
+        <div className="conv-title">Conversation</div>
+        <div className="flex items-center gap-2">
+          <button className="btn-icon" title="New conversation">
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
       <div className="conversation-scroll">
         {messages.length === 0 && (
           <div className="conversation-empty">
@@ -119,7 +128,7 @@ export function Conversation() {
               className="interrupt-button"
               title="Interrupt"
             >
-              <StopCircle className="h-5 w-5" />
+              <StopCircle className="h-4 w-4" />
             </button>
           ) : (
             <button
@@ -127,7 +136,7 @@ export function Conversation() {
               disabled={!input.trim()}
               className="send-button"
             >
-              <Send className="h-5 w-5" />
+              <Send className="h-4 w-4" />
             </button>
           )}
         </form>
