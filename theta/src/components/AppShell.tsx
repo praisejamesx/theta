@@ -11,48 +11,44 @@ export default function AppShell() {
   const { openSettings } = useStoreActions();
 
   return (
-    <div className="app hud-bg">
+    <div className="app">
       <div className="moodboard">
         {/* Euclidean perfect circles */}
         <div className="moodboard-circle euclid-1" />
         <div className="moodboard-circle euclid-2" />
         <div className="moodboard-circle euclid-3" />
+
         {/* Archimedean spiral arcs */}
         <div className="moodboard-arc arch-1" />
         <div className="moodboard-arc arch-2" />
+
         {/* Riemannian curved latitude lines */}
-        <div className="moodboard-riemann" style={{
-          top: '25%', left: '20%', width: '180px', height: '180px',
-          opacity: 0.04,
-        }} />
+        <div className="moodboard-riemann riemann-1" />
+        <div className="moodboard-riemann riemann-2" />
+
         {/* Ptolemaic epicycles - small circles on deferents */}
-        <div className="moodboard-epicycle" style={{
-          top: '15%', left: '35%', width: '60px', height: '60px',
-          opacity: 0.03,
-        }} />
-        <div className="moodboard-epicycle" style={{
-          bottom: '20%', right: '25%', width: '90px', height: '90px',
-          opacity: 0.03,
-        }} />
+        <div className="moodboard-epicycle epicycle-1" />
+        <div className="moodboard-epicycle epicycle-2" />
+        <div className="moodboard-epicycle epicycle-3" />
+
         {/* Ptolemaic spokes */}
-        <div className="moodboard-spoke" style={{
-          top: '50%', left: '50%', width: '400px',
-          transform: 'translate(-50%, -50%) rotate(30deg)',
-        }} />
-        <div className="moodboard-spoke" style={{
-          top: '50%', left: '50%', width: '350px',
-          transform: 'translate(-50%, -50%) rotate(150deg)',
-        }} />
-        <div className="moodboard-line" style={{
-          top: '20%', left: '0', width: '100vw',
-        }} />
-        <div className="moodboard-line" style={{
-          top: '60%', left: '0', width: '100vw',
-        }} />
-        <div className="moodboard-line" style={{
-          top: '30%', left: '-50vw', width: '200vw', transform: 'rotate(15deg)',
-        }} />
+        <div className="moodboard-spoke spoke-1" />
+        <div className="moodboard-spoke spoke-2" />
+        <div className="moodboard-spoke spoke-3" />
+
+        {/* Technical drawing lines */}
+        <div className="moodboard-line line-1" />
+        <div className="moodboard-line line-2" />
+        <div className="moodboard-line line-3" />
+
+        {/* Golden ratio spiral nodes */}
+        <div className="moodboard-node node-1" />
+        <div className="moodboard-node node-2" />
+        <div className="moodboard-node node-3" />
+        <div className="moodboard-node node-4" />
+        <div className="moodboard-node node-5" />
       </div>
+
       <header className="app-header">
         <div className="header-left">
           <button
@@ -63,7 +59,7 @@ export default function AppShell() {
             <Menu className="h-5 w-5" />
           </button>
           <div className="logo" onClick={() => setSidebarOpen((o) => !o)} style={{ cursor: 'pointer' }}>
-            <ThetaLogo size={24} />
+            <ThetaLogo size={26} />
             <span className="logo-word">theta</span>
           </div>
         </div>

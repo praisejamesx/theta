@@ -14,10 +14,6 @@ export function Sidebar() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="sidebar-header">
-        works
-      </div>
-
       <div className="sidebar-search">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate/50" />
         <input
