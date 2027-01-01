@@ -1243,78 +1243,351 @@ button {
   background: rgba(20, 20, 18, 0.1);
 }
 
-/* --- vector graph — arc reactor radial HUD --- */
+/* --- cockpit — spaceship-style vector steering --- */
 
-.vector-graph {
-  position: absolute;
-  top: -6px;
-  right: -272px;
-  width: 260px;
-  height: 200px;
-  pointer-events: auto;
-  z-index: 5;
-  margin-top: 10px;
+.cockpit-panel {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line-strong);
+  background: rgba(246, 245, 242, 0.85);
+  backdrop-filter: blur(12px);
+  transition: transform 0.2s ease;
 }
-.vector-graph-svg {
+.cockpit-panel.is-open {
+  transform: none;
+}
+.cockpit-panel:not(.is-open) {
+  transform: translateY(100%);
+}
+.cockpit-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  min-height: 78px;
+}
+.cockpit-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.cockpit-section-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.cockpit-steering {
+  flex: 0 0 auto;
+  width: 210px;
+}
+.cockpit-dial-wrap {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cockpit-dial-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+.cockpit-dial {
   overflow: visible;
+  font-family: var(--mono);
 }
-.vg-line {
-  transition: stroke 0.15s ease, stroke-width 0.15s ease, opacity 0.15s ease;
+.dial-grid {
+  opacity: 0.4;
 }
-.vg-vector:hover .vg-line {
-  stroke-width: 1.6;
-  opacity: 0.9;
+.dial-axis {
+  opacity: 0.35;
 }
-.vg-label {
-  user-select: none;
+.dial-resultant {
+  transition: stroke 0.1s ease, stroke-width 0.1s ease;
 }
-.vg-vector:hover .vg-label {
-  fill: #141413;
-  font-weight: 600;
-  opacity: 0.95;
+.dial-handle {
+  transition: fill 0.1s ease, stroke 0.1s ease, r 0.1s ease;
 }
-.vg-node {
-  transition: r 0.12s ease, fill 0.12s ease, stroke 0.12s ease, stroke-width 0.12s ease;
-}
-.vg-vector:hover .vg-node {
+.dial-handle:hover {
   r: 11;
-  stroke-width: 1.8;
+  fill: #c0453d;
 }
-.vg-remove {
-  transition: opacity 0.12s ease, color 0.12s ease;
+.cockpit-dial-readout {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
 }
-.vg-vector:hover .vg-remove {
-  opacity: 0.9;
+.dial-readout-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
-.vg-remove:hover {
-  color: #fff;
-  background: rgba(20, 20, 18, 0.15);
+.dial-readout-label {
+  color: var(--muted);
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
 }
-.vg-node-add {
-  transition: r 0.12s ease, fill 0.12s ease, stroke 0.12s ease;
+.dial-readout-value {
+  font-variant-numeric: tabular-nums;
 }
-.vg-node-add:hover {
-  r: 12;
-  fill: #141413;
-  stroke: #141413;
+.cockpit-steering-note {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  margin-top: 4px;
 }
-
-/* --- sentences & gaps --- */
-
-.sentence {
-  display: inline;
+.cockpit-steering-type {
+  color: #c0453d;
+  font-weight: 600;
+}
+.cockpit-steering-strength {
+  color: #141413;
+  font-variant-numeric: tabular-nums;
+}
+.cockpit-close {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
-  border-radius: 4px;
-  transition: background 0.15s ease, color 0.15s ease;
 }
-.sentence:hover {
-  background: rgba(20, 20, 18, 0.06);
+.cockpit-close:hover {
+  color: var(--text);
+  background: rgba(20, 20, 18, 0.05);
+}
+.cockpit-scrubber {
+  flex: 1;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scrubber-track {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+.scrubber-fill {
+  height: 100%;
+  background: #c0453d;
+  width: 0%;
+  transition: width 0.15s ease;
+}
+.scrubber-knob {
+  position: absolute;
+  top: 0;
+  left: 0%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c0453d;
+  border: 1.5px solid #fff;
+  box-shadow: 0 2px 4px rgba(20, 20, 18, 0.25);
+  cursor: pointer;
+  transition: left 0.15s ease;
+}
+.scrubber-hint {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.scrubber-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+.cockpit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.cockpit-btn:hover {
+  background: rgba(20, 20, 18, 0.05);
+  border-color: #3a3a40;
+  color: var(--text);
+}
+.cockpit-btn-primary {
+  border-color: #c0453d;
+  background: #c0453d;
+  color: #fff;
+}
+.cockpit-btn-primary:hover {
+  background: #a83a33;
+  border-color: #a83a33;
+}
+.cockpit-btn-primary.is-generating {
+  background: #4f4d47;
+  border-color: #4f4d47;
+  animation: cockpit-pulse 1.5s ease-in-out infinite;
+}
+.cockpit-btn-danger {
+  border-color: #c0453d;
+  color: #c0453d;
+  background: transparent;
+  padding: 0 6px;
+}
+.cockpit-btn-danger:hover {
+  background: #c0453d;
+  color: #fff;
+}
+.cockpit-controls {
+  flex: 0 0 auto;
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.locked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 80px;
+  overflow-y: auto;
+}
+.locked-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-2);
+}
+.locked-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.locked-none {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+
+/* --- attention rail --- */
+
+.attention-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-right: 1px solid var(--line);
+  pointer-events: auto;
+  z-index: 4;
+}
+.attention-rail-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  margin: 8px 0;
+  white-space: nowrap;
+}
+.attention-rail-bars {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 3px;
+  flex: 1;
+  padding-bottom: 8px;
+}
+.attention-bar {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--faint);
+  transition: height 0.2s ease, background 0.2s ease;
+  cursor: pointer;
+}
+.attention-bar:hover {
+  background: #4f4d47;
+}
+.attention-bar.is-locked {
+  background: #c0453d;
+}
+.attention-lock-icon {
+  display: none;
+}
+
+/* --- sentence & lock indicators in document --- */
+
+.sentence--locked {
+  background: #fdf3f3;
+  box-shadow: inset -2px 0 0 #c0453d;
+  border-radius: 4px;
+  position: relative;
+}
+.sentence--locked::after {
+  content: '🔒';
+  position: absolute;
+  right: -14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.sentence--locked:hover::after {
+  opacity: 1;
 }
 .sentence--loved {
   background: #fff7e6;
   color: #141413;
   font-weight: 600;
   box-shadow: inset -2px 0 0 #c0453d;
+  border-radius: 4px;
 }
 .sentence--loved:hover {
   background: #fff3cc;
@@ -1348,6 +1621,11 @@ button {
 }
 .gap:hover::before {
   color: #141413;
+}
+
+@keyframes cockpit-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
 }
 
 /* --- floating selection toolbar --- */

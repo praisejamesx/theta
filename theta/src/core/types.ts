@@ -54,6 +54,17 @@ export interface Vector {
   createdAt: number;
 }
 
+/** A user-locked span of text inside a block. Locked spans get a preserve
+ * vector and the model is instructed not to revise them. */
+export interface LockedSpan {
+  id: string;
+  blockId: BlockId;
+  start: number;
+  end: number;
+  text: string;
+  createdAt: number;
+}
+
 export interface Op {
   id: string;
   timestamp: number;
@@ -121,4 +132,14 @@ export interface UIState {
   providers: Record<string, ProviderConfig>;
   /** transient: plaintext keys from pre-vault storage waiting to be sealed */
   legacyKeys?: Record<string, string>;
+  /** cockpit / vector-steering state */
+  steeringWeights: Record<VectorType, number>;
+  /** text spans the user has locked — the model must not revise them */
+  lockedSpans: LockedSpan[];
+  /** per-block attention / predictive strength, 0..1 */
+  attentionScores: Record<string, number>;
+  /** scrubber position through the document, 0..1 */
+  generationPosition: number;
+  /** cockpit panel visible */
+  cockpitOpen: boolean;
 }

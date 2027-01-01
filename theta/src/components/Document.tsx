@@ -34,7 +34,7 @@ import {
   Table2,
 } from 'lucide-react';
 import { renderInline } from './editor/InlineText';
-import { VectorGraph } from './editor/VectorGraph';
+import { AttentionRail } from './editor/AttentionRail';
 import { ChartBlock, ChartView, parseChart, switchChartType } from './editor/ChartView';
 import type { ChartType } from './editor/ChartView';
 import {
@@ -1226,7 +1226,6 @@ export function Document() {
 
           {chat.blocks.map((block) => {
             const type = normalizeBlockType(block.type);
-            const vectors = getVectorsForBlock(chat, block.id);
             const isEditing = editingId === block.id;
             const isSelected = ui.selectedBlockId === block.id;
             const slashActive = isEditing && slash?.blockId === block.id;
@@ -1324,25 +1323,14 @@ export function Document() {
                   </div>
                 )}
 
-                {isSelected && vectors.length > 0 && (
-                  <VectorGraph
-                    vectors={vectors}
-                    cx={130}
-                    cy={100}
-                    onRemove={(vectorId) => removeVector(vectorId)}
-                    onNodeClick={(v) => {
-                      if (v.targetBlockId && v.targetBlockId !== block.id) {
-                        selectBlock(v.targetBlockId);
-                      }
-                    }}
-                  />
-                )}
               </div>
             );
           })}
         </div>
-      </div>
 
+        {/* attention rail — left of the writing surface */}
+        <AttentionRail />
+      </div>
       {/* Floating selection toolbar */}
       {sel && (
         <div
