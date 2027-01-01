@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useMessages, useActiveChat, useUI } from '../core/store';
 import { ai } from '../core/ai';
+import { getProvider, providerReadiness, resolveModel } from '../core/providers';
 import { ThetaLogo } from './ThetaLogo';
 import { ArrowUp, Square } from 'lucide-react';
 import type { Message, Op } from '../core/types';
@@ -81,7 +82,15 @@ export function Conversation() {
     setGenerating,
     setAbortController,
     save,
+    openSettings,
   } = useStoreActions();
+
+  const providerDef = getProvider(ui.provider);
+  const providerCfg = ui.providers[ui.provider];
+  const readiness = providerReadiness(ui.provider, providerCfg);
+  const activeModel = resolveModel(providerDef, providerCfg);
+  const providerShort =
+    providerDef.id === 'custom' ? 'custom' : providerDef.label.split(/[\s·]/)[0].toLowerCase();
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -102,6 +111,10 @@ export function Conversation() {
   const send = async (raw?: string) => {
     const text = (raw ?? input).trim();
     if (!text || !activeChat || ui.isGenerating) return;
+    if (!readiness.ready) {
+      openSettings();
+      return;
+    }
     setInput('');
     addUserMessage(text);
     beginAssistantMessage();
@@ -113,8 +126,8 @@ export function Conversation() {
       chat: activeChat,
       selectedBlockId: ui.selectedBlockId,
       prompt: text,
-      apiKey: ui.apiKey,
-      provider: ui.provider,
+      providerId: ui.provider,
+      config: providerCfg,
       onOp: (ops) => attachAssistantOps(ops),
       onContent: (chunk) => appendAssistantContent(chunk),
       onComplete: () => {
@@ -125,7 +138,6 @@ export function Conversation() {
       onError: (err) => {
         appendAssistantContent(`\n\n[${err}]`);
       },
-      abort: ctrl.signal,
     });
   };
 
@@ -145,9 +157,17 @@ export function Conversation() {
           <ThetaLogo size={15} />
           <span>theta</span>
         </div>
-        <span className={`conv-status ${ui.isGenerating ? 'busy' : ''}`}>
-          {ui.isGenerating ? 'thinking' : 'ready'}
-        </span>
+        <div className="conv-head-right">
+          {ui.isGenerating && <span className="conv-status busy">thinking</span>}
+          <button
+            type="button"
+            className={`conv-model ${readiness.ready ? '' : 'warn'}`}
+            onClick={openSettings}
+            title="change provider or model in settings"
+          >
+            {providerShort} · {activeModel || 'not set'}
+          </button>
+        </div>
       </div>
 
       <div className="conv-scroll" ref={scrollRef}>
@@ -159,6 +179,14 @@ export function Conversation() {
               Select text in the document to attach a vector — preserve, object, question,
               explore — or ask theta to draft with you.
             </div>
+            {!readiness.ready && (
+              <button type="button" className="conv-setup" onClick={openSettings}>
+                <span>
+                  connect a model — {readiness.missing === 'apiKey' ? `add your key for ${providerDef.label}` : readiness.missing === 'model' ? `choose a model for ${providerDef.label}` : 'set an endpoint'}
+                </span>
+                <span className="conv-setup-cta">configure →</span>
+              </button>
+            )}
             <div className="conv-suggests">
               {SUGGESTIONS.map((s) => (
                 <button key={s} className="suggest" onClick={() => void send(s)}>
@@ -224,7 +252,9 @@ export function Conversation() {
             }}
           />
           <div className="composer-row">
-            <span className="composer-hint">{docTitle} · enter to send</span>
+            <span className="composer-hint">
+              {readiness.ready ? `${docTitle} · enter to send` : `${providerShort} not connected`}
+            </span>
             {ui.isGenerating ? (
               <button className="stop-btn" onClick={stop} title="Stop">
                 <Square size={9} fill="currentColor" />

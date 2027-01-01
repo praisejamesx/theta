@@ -1,3 +1,5 @@
+import type { ProviderConfig } from './providers';
+
 export type BlockId = string;
 export type VectorId = string;
 export type ChatId = string;
@@ -95,6 +97,8 @@ export interface UIState {
   isGenerating: boolean;
   abortController: AbortController | null;
   settingsOpen: boolean;
-  apiKey: string;
-  provider: 'mock' | 'openai' | 'anthropic';
+  /** active provider id from the catalog in providers.ts */
+  provider: string;
+  /** per-provider configuration (api key, base url, model), stored locally */
+  providers: Record<string, ProviderConfig>;
 }

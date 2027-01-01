@@ -1,26 +1,330 @@
-import type { Op, Chat } from './types';
-import { insertOp, newBlock } from './ops';
-
-export type AIProvider = 'mock' | 'openai' | 'anthropic';
+import type { Op, Chat, BlockType, VectorType } from './types';
+import { newBlock, newVector, normalizeBlockType } from './ops';
+import {
+  getProvider,
+  providerWire,
+  resolveBase,
+  resolveModel,
+  apiErrorText,
+  type ProviderConfig,
+} from './providers';
 
 export interface AIContext {
   chat: Chat;
   selectedBlockId: string | null;
-  prompt?: string;
-  apiKey: string;
-  provider: AIProvider;
+  prompt: string;
+  providerId: string;
+  config: ProviderConfig | undefined;
   onOp: (ops: Op[]) => void;
   onContent: (text: string) => void;
   onComplete: () => void;
   onError: (err: string) => void;
-  abort: AbortSignal | null;
 }
+
+const FENCE = '```';
+const OPS_TAG = `${FENCE}theta-ops`;
+const BLOCK_TYPES: BlockType[] = [
+  'paragraph',
+  'h1',
+  'h2',
+  'h3',
+  'quote',
+  'code',
+  'bullet',
+  'numbered',
+  'divider',
+];
+const VECTOR_TYPES: VectorType[] = [
+  'thought',
+  'objection',
+  'question',
+  'alternative',
+  'reference',
+  'preserve',
+];
 
 function truncate(s: string, n: number): string {
   const clean = s.replace(/\s+/g, ' ').trim();
   return clean.length > n ? clean.slice(0, n - 1).trimEnd() + '…' : clean;
 }
 
+/* ------------------------------------------------------------------ */
+/* System prompt                                                       */
+/* ------------------------------------------------------------------ */
+function systemPrompt(chat: Chat): string {
+  const blocksText = chat.blocks
+    .map((b, i) => `[${i + 1}] (${b.type}, id=${b.id}) ${b.text}`)
+    .join('\n');
+  const vectors = (chat.vectors ?? [])
+    .map((v) => {
+      const block = chat.blocks.find((b) => b.id === v.targetBlockId);
+      return `- [${v.type}] on block ${v.targetBlockId} "${truncate(block?.text ?? '', 80)}": ${v.content || '(no note)'}${v.excerpt ? ` · excerpt: "${v.excerpt}"` : ''}`;
+    })
+    .join('\n');
+
+  return `You are theta, a writing and thinking partner inside a structured document. You speak plainly and concisely. You edit the document only through the theta-ops protocol below.
+
+DOCUMENT MODEL
+- The document is a list of blocks: id, type, text. Types: paragraph, h1, h2, h3, quote, code, bullet, numbered, divider.
+- Vectors are notes attached to blocks: thought, objection, question, alternative, reference, preserve.
+
+PRINCIPLES
+1. Never rewrite the whole document. Make precise edits with a few small ops.
+2. If a passage has a "preserve" vector, do NOT change it unless the user explicitly overrides it.
+3. If a passage has an "objection" vector, take the objection seriously — examine the concern; do not casually rewrite the passage.
+4. If a passage has a "question" vector, acknowledge uncertainty and offer to explore or find a source.
+5. If a passage has an "alternative" vector, develop it as a new block alongside the original; preserve the original.
+6. Keep chat replies short: what you changed and why. Do not restate the whole document or dump the ops in prose.
+
+EDITING — the theta-ops block
+When the document should change, end your reply with exactly one fenced block like this:
+
+${FENCE}theta-ops
+{"ops":[
+  {"kind":"insert","text":"new paragraph text","blockType":"paragraph","at":"<block id to insert after; omit to append at the end>"},
+  {"kind":"replace","blockId":"<block id>","text":"new text for that block"},
+  {"kind":"delete","blockId":"<block id>"},
+  {"kind":"move","blockId":"<block id>","to":"<block id to place it after>"},
+  {"kind":"setVector","vector":{"id":"v_1","type":"thought|objection|question|alternative|reference|preserve","targetBlockId":"<block id>","content":"note"}}
+]}
+${FENCE}
+
+The fenced block is hidden from the reader and applied to the document automatically. Use real block ids from the document below. Write any explanation outside the block. If no document change is needed, do not emit the block.
+
+CURRENT DOCUMENT
+${blocksText || '(empty)'}
+
+VECTORS
+${vectors || '(none)'}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Conversation turns                                                  */
+/* ------------------------------------------------------------------ */
+interface Turn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+function buildTurns(chat: Chat, prompt: string, selectedBlockId: string | null): Turn[] {
+  const selected = selectedBlockId
+    ? chat.blocks.find((b) => b.id === selectedBlockId)
+    : null;
+  let userText = prompt.trim() || 'Continue working with the draft.';
+  if (selected && selected.text?.trim()) {
+    userText = `[selected passage — block ${selected.id}: "${truncate(selected.text, 240)}"]\n\n${userText}`;
+  }
+
+  const prior: Turn[] = (chat.messages ?? [])
+    .filter(
+      (m) =>
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        m.content.trim().length > 0,
+    )
+    .slice(-16)
+    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content.trim() }));
+
+  // The caller may or may not have persisted the new user message yet.
+  const last = prior[prior.length - 1];
+  if (last && last.role === 'user' && last.content === prompt.trim()) prior.pop();
+
+  const turns: Turn[] = [];
+  for (const t of [...prior, { role: 'user' as const, content: userText }]) {
+    const prev = turns[turns.length - 1];
+    if (prev && prev.role === t.role) prev.content = `${prev.content}\n\n${t.content}`;
+    else turns.push({ ...t });
+  }
+  while (turns.length && turns[0].role === 'assistant') turns.shift();
+  return turns;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ops protocol parsing                                                */
+/* ------------------------------------------------------------------ */
+function visibleLength(full: string): number {
+  const m = full.match(/```[ \t]*theta-ops/i);
+  if (m && m.index !== undefined) return m.index;
+  // Hold back a trailing partial fence opener while it streams in.
+  const lower = full.toLowerCase();
+  const max = Math.min(lower.length, OPS_TAG.length + 2);
+  for (let k = max; k >= 3; k--) {
+    const suffix = lower.slice(-k);
+    if (OPS_TAG.startsWith(suffix)) return full.length - k;
+    if (OPS_TAG.startsWith(suffix.replace(/\s+/g, ' '))) return full.length - k;
+    if (OPS_TAG.replace(/\s+/g, '').startsWith(suffix.replace(/\s+/g, ''))) {
+      return full.length - k;
+    }
+  }
+  return full.length;
+}
+
+function materializeOps(raw: unknown[]): Op[] {
+  const out: Op[] = [];
+  let n = 0;
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, any>;
+    const kind = String(o.kind ?? '');
+    if (
+      !['insert', 'replace', 'delete', 'move', 'annotate', 'preserve', 'setVector', 'removeVector'].includes(
+        kind,
+      )
+    ) {
+      continue;
+    }
+    const timestamp = Date.now();
+    const id =
+      typeof o.id === 'string' && o.id
+        ? o.id
+        : `op_${timestamp}_${(n++).toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (kind === 'insert') {
+      let block;
+      if (o.block && typeof o.block === 'object' && typeof o.block.text === 'string') {
+        block = newBlock(String(o.block.text), normalizeBlockType(String(o.block.type ?? 'paragraph')));
+      } else if (typeof o.text === 'string') {
+        block = newBlock(
+          o.text,
+          BLOCK_TYPES.includes(o.blockType) ? (o.blockType as BlockType) : 'paragraph',
+        );
+      } else {
+        continue;
+      }
+      const op: Op = { id, timestamp, kind: 'insert', block };
+      if (typeof o.at === 'string' && o.at) op.at = o.at;
+      out.push(op);
+    } else if (kind === 'replace') {
+      if (typeof o.blockId !== 'string' || !o.blockId) continue;
+      const op: Op = {
+        id,
+        timestamp,
+        kind: 'replace',
+        blockId: o.blockId,
+        text: typeof o.text === 'string' ? o.text : '',
+      };
+      if (BLOCK_TYPES.includes(o.blockType)) op.blockType = o.blockType as BlockType;
+      out.push(op);
+    } else if (kind === 'delete') {
+      if (typeof o.blockId !== 'string' || !o.blockId) continue;
+      out.push({ id, timestamp, kind: 'delete', blockId: o.blockId });
+    } else if (kind === 'move') {
+      if (typeof o.blockId !== 'string' || !o.blockId) continue;
+      const op: Op = { id, timestamp, kind: 'move', blockId: o.blockId };
+      if (typeof o.to === 'string' && o.to) op.to = o.to;
+      out.push(op);
+    } else if (kind === 'preserve') {
+      if (typeof o.blockId !== 'string' || !o.blockId) continue;
+      out.push({ id, timestamp, kind: 'preserve', blockId: o.blockId });
+    } else if (kind === 'removeVector') {
+      if (typeof o.vectorId !== 'string' || !o.vectorId) continue;
+      out.push({ id, timestamp, kind: 'removeVector', vectorId: o.vectorId });
+    } else if (kind === 'setVector' || kind === 'annotate') {
+      const v = o.vector;
+      if (!v || typeof v !== 'object') continue;
+      const target =
+        typeof v.targetBlockId === 'string' && v.targetBlockId
+          ? v.targetBlockId
+          : typeof o.blockId === 'string'
+            ? o.blockId
+            : '';
+      if (!target || typeof v.content !== 'string') continue;
+      const type = VECTOR_TYPES.includes(v.type) ? (v.type as VectorType) : 'thought';
+      const vector = newVector(
+        type,
+        target,
+        v.content,
+        typeof v.id === 'string' && v.id ? v.id : undefined,
+        typeof v.excerpt === 'string' ? v.excerpt : undefined,
+      );
+      if (v.source && typeof v.source === 'object') vector.source = v.source;
+      if (kind === 'annotate') {
+        const op: Op = { id, timestamp, kind: 'annotate', blockId: target, vector };
+        out.push(op);
+      } else {
+        out.push({ id, timestamp, kind: 'setVector', vector });
+      }
+    }
+  }
+  return out;
+}
+
+function parseOpsFromText(text: string): Op[] {
+  const raw: unknown[] = [];
+
+  const opsFence = /```[ \t]*theta-ops[ \t]*\r?\n?([\s\S]*?)```/gi;
+  for (const m of text.matchAll(opsFence)) {
+    try {
+      const j = JSON.parse(m[1].trim());
+      if (Array.isArray(j?.ops)) raw.push(...j.ops);
+      else if (Array.isArray(j)) raw.push(...j);
+    } catch {
+      /* malformed fence */
+    }
+  }
+
+  if (raw.length === 0) {
+    // Tolerate models that wrap the JSON in a plain code fence.
+    const anyFence = /```(?:json)?[ \t]*\r?\n([\s\S]*?)```/gi;
+    for (const m of text.matchAll(anyFence)) {
+      try {
+        const j = JSON.parse(m[1].trim());
+        if (Array.isArray(j?.ops)) raw.push(...j.ops);
+        else if (j && typeof j === 'object' && typeof j.kind === 'string') raw.push(j);
+      } catch {
+        /* not json */
+      }
+    }
+  }
+
+  return materializeOps(raw);
+}
+
+/* ------------------------------------------------------------------ */
+/* SSE reader                                                          */
+/* ------------------------------------------------------------------ */
+async function consumeSSE(
+  res: Response,
+  signal: AbortSignal,
+  onData: (data: string) => void,
+): Promise<void> {
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('empty response body');
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const handleLine = (line: string) => {
+    const l = line.replace(/\r$/, '');
+    if (!l.startsWith('data:')) return;
+    const data = l.slice(5).trim();
+    if (data) onData(data);
+  };
+
+  while (true) {
+    if (signal.aborted) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      handleLine(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) handleLine(buffer);
+}
+
+/* ------------------------------------------------------------------ */
+/* Service                                                             */
+/* ------------------------------------------------------------------ */
 export class AIService {
   private controller: AbortController | null = null;
 
@@ -31,16 +335,8 @@ export class AIService {
 
   async stream(context: AIContext): Promise<void> {
     this.controller = new AbortController();
-    context.abort = this.controller.signal;
-
     try {
-      if (context.provider === 'mock') {
-        await this.runMock(context);
-      } else if (context.provider === 'openai') {
-        await this.runOpenAI(context);
-      } else if (context.provider === 'anthropic') {
-        await this.runAnthropic(context);
-      }
+      await this.run(context, this.controller.signal);
     } catch (err) {
       if (this.controller?.signal.aborted) return;
       context.onError(err instanceof Error ? err.message : 'AI error');
@@ -50,326 +346,165 @@ export class AIService {
     }
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Mock provider — works immediately with no API key                  */
-  /* ------------------------------------------------------------------ */
-  private async runMock(ctx: AIContext): Promise<void> {
-    const { chat, selectedBlockId, onContent, onOp } = ctx;
-    const prompt = (ctx.prompt ?? '').trim();
-    const lower = prompt.toLowerCase();
+  private async run(ctx: AIContext, signal: AbortSignal): Promise<void> {
+    const def = getProvider(ctx.providerId);
+    const cfg = ctx.config;
+    const wire = providerWire(def, cfg);
+    const base = resolveBase(def, cfg);
+    const model = resolveModel(def, cfg).replace(/^models\//, '');
+    const key = (cfg?.apiKey ?? '').trim();
 
-    const vectors = chat.vectors;
-    const selected = selectedBlockId
-      ? chat.blocks.find((b) => b.id === selectedBlockId)
-      : null;
-
-    const ops: Op[] = [];
-    let reply = '';
-
-    const hasObjection = vectors.some((v) => v.type === 'objection');
-    const hasQuestion = vectors.some((v) => v.type === 'question');
-    const hasAlternative = vectors.some((v) => v.type === 'alternative');
-    const hasPreserve = vectors.some((v) => v.type === 'preserve');
-
-    if (/^(hi|hello|hey)\b/.test(lower)) {
-      reply =
-        'Ready when you are. Select a passage to attach a vector — preserve it, object to it, ask a question, explore an alternative — or just tell me what to draft.';
-    } else if (/draft|write|continue|expand|paragraph/i.test(lower)) {
-      const seed = selected?.text?.trim();
-      const block = newBlock(
-        seed
-          ? `Building on “${truncate(seed, 70)}”, this direction opens a second layer: state the claim plainly, ground it in one concrete example, then return to the central question.`
-          : 'A draft to shape: begin with the claim, ground it in a concrete example, and close by returning to the question that started it.',
-        'paragraph',
-      );
-      ops.push(insertOp(block, selected?.id));
-      reply = seed
-        ? 'I drafted a new paragraph beneath the selected passage and left your sentence untouched. Tell me what to keep, cut, or sharpen.'
-        : 'I added a draft paragraph at the end of the document. Tell me what to keep, cut, or sharpen.';
-    } else if (/heading|title/i.test(lower)) {
-      const block = newBlock('A new heading', 'h2');
-      ops.push(insertOp(block, selected?.id));
-      reply = 'Added a heading beneath the selected passage. Rename it inline whenever you like.';
-    } else if (hasPreserve && selected) {
-      reply =
-        'Understood — that passage is preserved. I will not touch it unless you explicitly ask me to.';
-    } else if (hasObjection && selected) {
-      reply = `I see the objection on “${truncate(selected.text, 56)}”. I'll examine the concern rather than rewrite the sentence: is the problem the claim, the tone, or the evidence?`;
-    } else if (hasQuestion && selected) {
-      reply =
-        "That question is attached to the passage. I don't have evidence for a confident answer yet — would you like me to explore an alternative or attach a reference?";
-    } else if (hasAlternative && selected) {
-      const altBlock = newBlock(
-        `Alternative direction — ${truncate(selected.text, 60)}`,
-        'paragraph',
-      );
-      ops.push(insertOp(altBlock, selected.id));
-      reply =
-        'I drafted an alternative beneath the original. Your sentence stays intact; compare the two and keep whichever is stronger.';
-    } else if (prompt) {
-      const where = selected
-        ? `the selected passage “${truncate(selected.text, 48)}”`
-        : 'the current draft';
-      reply = `I'm with you. Looking at ${where} — tell me what to change first (tighten, restructure, add evidence), or attach a vector to a passage and I'll follow its direction.`;
-    } else {
-      reply =
-        'Ready. Select a passage to attach a vector, or tell me what to draft.';
+    if (!base) {
+      ctx.onError(`${def.label}: set a base URL in settings.`);
+      return;
+    }
+    if (!model) {
+      ctx.onError(`${def.label}: choose a model in settings.`);
+      return;
     }
 
-    for (const ch of reply) {
-      if (this.controller?.signal.aborted) return;
-      onContent(ch);
-      await new Promise((r) => setTimeout(r, 9));
-    }
+    const system = systemPrompt(ctx.chat);
+    const turns = buildTurns(ctx.chat, ctx.prompt, ctx.selectedBlockId);
 
-    if (ops.length) {
-      onOp(ops);
-    }
-  }
+    // Streaming display buffer: hold back anything from the theta-ops fence onward.
+    let full = '';
+    let shown = 0;
+    const push = (text: string) => {
+      if (!text) return;
+      full += text;
+      const target = visibleLength(full);
+      if (target > shown) {
+        ctx.onContent(full.slice(shown, target));
+        shown = target;
+      }
+    };
 
-  /* ------------------------------------------------------------------ */
-  /* OpenAI provider (real, requires API key)                           */
-  /* ------------------------------------------------------------------ */
-  private async runOpenAI(ctx: AIContext): Promise<void> {
-    const { chat, prompt, apiKey, onContent, onOp, onError, abort } = ctx;
-    const url = 'https://api.openai.com/v1/chat/completions';
-
-    const systemPrompt = this.systemPrompt(chat);
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: prompt?.trim() || 'Continue working with the draft.' },
-    ];
-
-    const tools = [
-      {
-        type: 'function' as const,
-        function: {
-          name: 'apply_ops',
-          description:
-            'Apply structured operations to the working document. Never rewrite the whole document. Use insert/replace/delete/move/annotate. Respect preserve vectors.',
-          parameters: {
-            type: 'object',
-            properties: {
-              ops: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    kind: {
-                      type: 'string',
-                      enum: ['insert', 'replace', 'delete', 'move', 'annotate', 'preserve'],
-                    },
-                    blockId: { type: 'string' },
-                    text: { type: 'string' },
-                    blockType: { type: 'string' },
-                    at: { type: 'string' },
-                    to: { type: 'string' },
-                    vector: {
-                      type: 'object',
-                      properties: {
-                        id: { type: 'string' },
-                        type: {
-                          type: 'string',
-                          enum: [
-                            'thought',
-                            'objection',
-                            'question',
-                            'alternative',
-                            'reference',
-                            'preserve',
-                          ],
-                        },
-                        targetBlockId: { type: 'string' },
-                        content: { type: 'string' },
-                        source: { type: 'object' },
-                      },
-                      required: ['id', 'type', 'targetBlockId', 'content'],
-                    },
-                  },
-                  required: ['kind'],
-                },
-              },
-            },
-            required: ['ops'],
-          },
+    let res: Response;
+    if (wire === 'openai') {
+      res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
         },
-      },
-    ];
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        messages,
-        tools,
-        tool_choice: 'auto',
-        stream: true,
-        temperature: 0.4,
-      }),
-      signal: abort,
-    });
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: system }, ...turns],
+          stream: true,
+        }),
+        signal,
+      });
+    } else if (wire === 'anthropic') {
+      res = await fetch(`${base}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+          ...(key ? { 'x-api-key': key } : {}),
+        },
+        body: JSON.stringify({
+          model,
+          system,
+          messages: turns,
+          stream: true,
+          max_tokens: 4096,
+        }),
+        signal,
+      });
+    } else {
+      res = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { 'x-goog-api-key': key } : {}),
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: turns.map((t) => ({
+            role: t.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: t.content }],
+          })),
+        }),
+        signal,
+      });
+    }
 
     if (!res.ok) {
-      const txt = await res.text();
-      onError(`OpenAI ${res.status}: ${txt}`);
+      ctx.onError(`${def.label}: ${apiErrorText(res.status, await res.text())}`);
       return;
     }
 
-    const reader = res.body!.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let toolArgs = '';
-    let inTool = false;
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
 
-    while (true) {
-      if (abort?.aborted) return;
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop()!;
-
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const data = line.slice(6);
-        if (data === '[DONE]') continue;
-        try {
-          const evt = JSON.parse(data);
-          const delta = evt.choices?.[0]?.delta;
-          if (!delta) continue;
-          if (delta.content) {
-            onContent(delta.content);
-          }
-          if (delta.tool_calls) {
-            for (const tc of delta.tool_calls) {
-              if (tc.function?.name === 'apply_ops') {
-                inTool = true;
-                toolArgs += tc.function.arguments ?? '';
-              }
-            }
-          }
-        } catch {
-          // ignore parse errors on partial lines
-        }
-      }
-    }
-
-    if (inTool && toolArgs) {
+    if (!contentType.includes('text/event-stream')) {
+      // Provider ignored stream:true and returned a single JSON payload.
+      const raw = await res.text();
+      let j: any;
       try {
-        const parsed = JSON.parse(toolArgs);
-        const ops = (parsed.ops ?? []).map((o: any) => {
-          const op: Op = {
-            ...o,
-            id: o.id ?? `op_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            timestamp: Date.now(),
-          };
-          if (op.kind === 'insert' && !op.block && typeof op.text === 'string') {
-            op.block = newBlock(op.text, (op.blockType as any) || 'paragraph');
-          }
-          return op;
-        });
-        onOp(ops);
+        j = JSON.parse(raw);
       } catch {
-        onError('AI returned malformed document operations.');
+        ctx.onError(`${def.label}: unexpected response — ${raw.slice(0, 200)}`);
+        return;
       }
-    }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Anthropic provider (real, requires API key)                        */
-  /* ------------------------------------------------------------------ */
-  private async runAnthropic(ctx: AIContext): Promise<void> {
-    const { chat, prompt, apiKey, onContent, onError, abort } = ctx;
-    const url = 'https://api.anthropic.com/v1/messages';
-
-    const systemPrompt = this.systemPrompt(chat);
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-haiku-latest',
-        system: systemPrompt,
-        messages: [{ role: 'user', content: prompt?.trim() || 'Continue working with the draft.' }],
-        stream: true,
-        temperature: 0.4,
-        max_tokens: 2000,
-      }),
-      signal: abort,
-    });
-
-    if (!res.ok) {
-      const txt = await res.text();
-      onError(`Anthropic ${res.status}: ${txt}`);
-      return;
-    }
-
-    const reader = res.body!.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      if (abort?.aborted) return;
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop()!;
-
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const data = line.slice(6);
-        if (data === '[DONE]') continue;
+      if (j?.error) {
+        const msg = typeof j.error === 'string' ? j.error : j.error.message ?? JSON.stringify(j.error);
+        ctx.onError(`${def.label}: ${String(msg).slice(0, 300)}`);
+        return;
+      }
+      let text = '';
+      if (wire === 'openai') {
+        text = j?.choices?.[0]?.message?.content ?? j?.choices?.[0]?.text ?? '';
+      } else if (wire === 'anthropic') {
+        text = (j?.content ?? [])
+          .map((c: any) => (c?.type === 'text' ? c.text ?? '' : ''))
+          .join('');
+      } else {
+        text = (j?.candidates?.[0]?.content?.parts ?? [])
+          .filter((p: any) => !p?.thought)
+          .map((p: any) => p?.text ?? '')
+          .join('');
+      }
+      push(text);
+    } else {
+      await consumeSSE(res, signal, (data) => {
+        if (data === '[DONE]') return;
+        let evt: any;
         try {
-          const evt = JSON.parse(data);
-          if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
-            onContent(evt.delta.text);
-          }
+          evt = JSON.parse(data);
         } catch {
-          // ignore partial
+          return;
         }
-      }
+        if (wire === 'openai') {
+          if (evt?.error) {
+            const msg =
+              typeof evt.error === 'string' ? evt.error : evt.error.message ?? JSON.stringify(evt.error);
+            throw new Error(`${def.label}: ${String(msg).slice(0, 300)}`);
+          }
+          const delta = evt?.choices?.[0]?.delta ?? evt?.choices?.[0]?.message;
+          if (delta && typeof delta.content === 'string' && delta.content) push(delta.content);
+        } else if (wire === 'anthropic') {
+          if (evt?.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
+            push(evt.delta.text ?? '');
+          } else if (evt?.type === 'error') {
+            throw new Error(`${def.label}: ${evt.error?.message ?? 'stream error'}`);
+          }
+        } else {
+          if (evt?.error) {
+            throw new Error(`${def.label}: ${evt.error.message ?? 'stream error'}`);
+          }
+          const parts = evt?.candidates?.[0]?.content?.parts ?? [];
+          for (const p of parts) {
+            if (p && !p.thought && typeof p.text === 'string') push(p.text);
+          }
+        }
+      });
     }
-  }
 
-  /* ------------------------------------------------------------------ */
-  /* Helpers                                                            */
-  /* ------------------------------------------------------------------ */
-  private systemPrompt(chat: Chat): string {
-    const blocksText = chat.blocks
-      .map((b, i) => `[${i + 1}] (${b.type}, id=${b.id}) ${b.text}`)
-      .join('\n');
-    const vectors = chat.vectors
-      .map((v) => {
-        const block = chat.blocks.find((b) => b.id === v.targetBlockId);
-        return `- [${v.type}] on "${truncate(block?.text ?? '', 80)}" (block ${v.targetBlockId}): ${v.content || '(no note)'}${v.excerpt ? ` · excerpt: "${v.excerpt}"` : ''}`;
-      })
-      .join('\n');
+    if (signal.aborted) return;
 
-    return `You are theta, a writing and thinking partner inside a structured document.
-
-PRINCIPLES:
-1. Never rewrite the entire document. Make precise edits through apply_ops: insert, replace, delete, move, preserve, annotate.
-2. If a passage has a "preserve" vector, do NOT change it unless the user explicitly overrides it.
-3. If a passage has an "objection" vector, investigate the objection — don't casually rewrite.
-4. If a passage has a "question" vector, acknowledge uncertainty and offer to explore or find a source.
-5. If a passage has an "alternative" vector, develop it as a new block alongside the original; preserve the original.
-6. Reference block ids when editing. For replace use blockId + text. For insert use at=blockId to insert after it (omit to append), and include block {id, type, text, vectors, createdAt, updatedAt} or text + blockType.
-
-CURRENT DOCUMENT:
-${blocksText || '(empty)'}
-
-VECTORS:
-${vectors || '(none)'}`;
+    const ops = parseOpsFromText(full);
+    if (ops.length) ctx.onOp(ops);
   }
 }
 

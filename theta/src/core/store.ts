@@ -26,6 +26,7 @@ import {
   newId,
 } from './ops';
 import { saveChat, loadChat, listChats, deleteChat as deleteChatPersisted } from './persistence';
+import type { ProviderConfig } from './providers';
 
 const EMPTY_MESSAGES: Message[] = [];
 
@@ -87,8 +88,8 @@ export interface AppState {
   setActiveVectorType: (type: VectorType | null) => void;
   openSettings: () => void;
   closeSettings: () => void;
-  setApiKey: (key: string) => void;
-  setProvider: (provider: UIState['provider']) => void;
+  setProvider: (provider: string) => void;
+  setProviderConfig: (providerId: string, patch: Partial<ProviderConfig>) => void;
 
   // persistence
   save: () => Promise<void>;
@@ -106,8 +107,8 @@ export const useStore = create<AppState>()(
         isGenerating: false,
         abortController: null,
         settingsOpen: false,
-        apiKey: '',
-        provider: 'mock',
+        provider: 'anthropic',
+        providers: {},
       },
 
       createChat: (title = 'untitled') => {
@@ -371,12 +372,20 @@ export const useStore = create<AppState>()(
         set((state) => ({ ui: { ...state.ui, settingsOpen: false } }));
       },
 
-      setApiKey: (key) => {
-        set((state) => ({ ui: { ...state.ui, apiKey: key } }));
-      },
-
       setProvider: (provider) => {
         set((state) => ({ ui: { ...state.ui, provider } }));
+      },
+
+      setProviderConfig: (providerId, patch) => {
+        set((state) => ({
+          ui: {
+            ...state.ui,
+            providers: {
+              ...state.ui.providers,
+              [providerId]: { ...state.ui.providers[providerId], ...patch },
+            },
+          },
+        }));
       },
 
       save: async () => {
@@ -435,14 +444,37 @@ export const useStore = create<AppState>()(
     {
       name: 'theta-storage',
       storage: createJSONStorage(() => localStorage),
+      version: 1,
+      migrate: (persisted: any) => {
+        const p = persisted ?? {};
+        const legacy = p.ui ?? {};
+        const providers: Record<string, ProviderConfig> =
+          legacy.providers && typeof legacy.providers === 'object' ? { ...legacy.providers } : {};
+        if (!legacy.providers && legacy.apiKey && (legacy.provider === 'openai' || legacy.provider === 'anthropic')) {
+          providers[legacy.provider] = { apiKey: legacy.apiKey };
+        }
+        const active =
+          typeof legacy.provider === 'string' && legacy.provider !== 'mock'
+            ? legacy.provider
+            : 'anthropic';
+        return { ...p, ui: { provider: active, providers } };
+      },
       partialize: (state) => ({
         chats: state.chats,
         activeChatId: state.activeChatId,
         ui: {
-          apiKey: state.ui.apiKey,
           provider: state.ui.provider,
+          providers: state.ui.providers,
         },
       }),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<AppState> & { ui?: Partial<UIState> };
+        return {
+          ...current,
+          ...p,
+          ui: { ...current.ui, ...(p.ui ?? {}) },
+        };
+      },
     },
   ),
 );
@@ -482,8 +514,8 @@ export const useStoreActions = () =>
     setActiveVectorType: state.setActiveVectorType,
     openSettings: state.openSettings,
     closeSettings: state.closeSettings,
-    setApiKey: state.setApiKey,
     setProvider: state.setProvider,
+    setProviderConfig: state.setProviderConfig,
     save: state.save,
     load: state.load,
   }));
