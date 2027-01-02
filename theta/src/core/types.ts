@@ -107,6 +107,19 @@ export interface Chat {
   vectors: Vector[];
   ops: Op[];
   messages?: Message[];
+  /** document snapshots for version control / restore */
+  versions: VersionSnapshot[];
+}
+
+/** A saved snapshot of a document at a point in time. */
+export interface VersionSnapshot {
+  id: string;
+  version: number;
+  createdAt: number;
+  label: string; // user-facing description, e.g. "before AI edit" or "manual save"
+  blocks: Block[];
+  vectors: Vector[];
+  ops: Op[];
 }
 
 export interface UIState {

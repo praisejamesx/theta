@@ -11,6 +11,7 @@ import type {
   ChatId,
   VectorId,
   BlockType,
+  VersionSnapshot,
 } from './types';
 import {
   newBlock,
@@ -135,6 +136,11 @@ export interface AppState {
   setGenerating: (val: boolean) => void;
   setAbortController: (ctrl: AbortController | null) => void;
 
+  // version control
+  createVersion: (label?: string) => void;
+  restoreVersion: (versionId: string) => void;
+  getVersions: () => VersionSnapshot[];
+
   // ui
   setActiveVectorType: (type: VectorType | null) => void;
   openSettings: () => void;
@@ -198,6 +204,7 @@ export const useStore = create<AppState>()(
           vectors: [],
           ops: [],
           messages: [],
+          versions: [],
         };
         set((state) => ({
           chats: [withMessages(chat), ...state.chats],
@@ -551,6 +558,8 @@ export const useStore = create<AppState>()(
         if (!activeChatId) return;
         const chat = chats.find((c) => c.id === activeChatId);
         if (!chat) return;
+        // snapshot before AI mutates the document — so we can always restore
+        void get().createVersion('before AI edit');
         const next = applyOps(withMessages(chat), ops);
         const msgs = [...(next.messages ?? [])];
         for (let i = msgs.length - 1; i >= 0; i--) {
@@ -564,6 +573,60 @@ export const useStore = create<AppState>()(
           chats: chats.map((c) => (c.id === activeChatId ? final : c)),
         });
         void get().save();
+      },
+
+      createVersion: (label = 'snapshot') => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
+        const snapshot: VersionSnapshot = {
+          id: newId('ver'),
+          version: chat.version,
+          createdAt: Date.now(),
+          label,
+          blocks: chat.blocks.map((b) => ({ ...b })),
+          vectors: chat.vectors.map((v) => ({ ...v })),
+          ops: chat.ops.map((o) => ({ ...o })),
+        };
+        set((state) => ({
+          chats: state.chats.map((c) =>
+            c.id === activeChatId
+              ? { ...c, versions: [...c.versions, snapshot] }
+              : c,
+          ),
+        }));
+        void get().save();
+      },
+
+      restoreVersion: (versionId: string) => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return;
+        const chat = chats.find((c) => c.id === activeChatId);
+        if (!chat) return;
+        const snapshot = chat.versions.find((v) => v.id === versionId);
+        if (!snapshot) return;
+        const restored = {
+          ...chat,
+          blocks: snapshot.blocks.map((b) => ({ ...b })),
+          vectors: snapshot.vectors.map((v) => ({ ...v })),
+          ops: snapshot.ops.map((o) => ({ ...o })),
+          version: snapshot.version,
+          updatedAt: Date.now(),
+        };
+        set((state) => ({
+          chats: state.chats.map((c) =>
+            c.id === activeChatId ? restored : c,
+          ),
+        }));
+        void get().save();
+      },
+
+      getVersions: () => {
+        const { activeChatId, chats } = get();
+        if (!activeChatId) return [];
+        const chat = chats.find((c) => c.id === activeChatId);
+        return chat ? [...chat.versions].reverse() : [];
       },
 
       addAssistantMessage: (content, ops = []) => {
@@ -853,6 +916,9 @@ export const useStoreActions = () =>
     setAssistantThinkingMs: state.setAssistantThinkingMs,
     attachAssistantOps: state.attachAssistantOps,
     addAssistantMessage: state.addAssistantMessage,
+    createVersion: state.createVersion,
+    restoreVersion: state.restoreVersion,
+    getVersions: state.getVersions,
     setGenerating: state.setGenerating,
     setAbortController: state.setAbortController,
     setActiveVectorType: state.setActiveVectorType,

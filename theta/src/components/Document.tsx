@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStoreActions, useActiveChat, useUI } from '../core/store';
 import { getVectorsForBlock, blocksToMarkdown, normalizeBlockType } from '../core/ops';
-import type { Block, BlockId, BlockType, Vector, VectorType } from '../core/types';
+import type { Block, BlockId, BlockType, Vector, VectorType, VersionSnapshot } from '../core/types';
 import type { LucideIcon } from 'lucide-react';
 import {
   Bold,
@@ -32,6 +32,8 @@ import {
   Image as ImageIcon,
   AtSign,
   Table2,
+  RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import { renderInline } from './editor/InlineText';
 import { ChartBlock, ChartView, parseChart, switchChartType } from './editor/ChartView';
@@ -308,6 +310,9 @@ export function Document() {
     removeVector,
     renameActiveChat,
     undo,
+    createVersion,
+    restoreVersion,
+    getVersions,
   } = useStoreActions();
 
   const [title, setTitle] = useState('');
@@ -329,6 +334,8 @@ export function Document() {
     x: number;
     y: number;
   } | null>(null);
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState<VersionSnapshot[]>([]);
 
   const editRef = useRef<HTMLTextAreaElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -1260,6 +1267,17 @@ export function Document() {
                 <FileDown size={12} strokeWidth={1.75} />
                 <span>export .md</span>
               </button>
+              <button
+                className="doc-action"
+                onClick={() => {
+                  setVersions(getVersions());
+                  setVersionHistoryOpen(true);
+                }}
+                title="Version history"
+              >
+                <RefreshCw size={12} strokeWidth={1.75} />
+                <span>versions</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1524,6 +1542,60 @@ export function Document() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Version history modal */}
+      {versionHistoryOpen && (
+        <div className="version-modal-overlay" onClick={() => setVersionHistoryOpen(false)}>
+          <div className="version-modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="version-modal-head">
+              <span className="version-modal-title">version history</span>
+              <button
+                className="version-modal-close"
+                onClick={() => setVersionHistoryOpen(false)}
+                title="Close"
+              >
+                <X size={12} strokeWidth={1.6} />
+              </button>
+            </div>
+            <div className="version-modal-list">
+              {versions.length === 0 ? (
+                <div className="version-modal-empty">no saved versions</div>
+              ) : (
+                versions.map((v) => (
+                  <div
+                    key={v.id}
+                    className="version-item"
+                    onClick={() => {
+                      restoreVersion(v.id);
+                      setVersionHistoryOpen(false);
+                    }}
+                  >
+                    <div className="version-item-meta">
+                      <span className="version-item-label">{v.label}</span>
+                      <span className="version-item-version">v{v.version}</span>
+                    </div>
+                    <div className="version-item-time">
+                      {new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="version-modal-foot">
+              <button
+                className="version-modal-btn"
+                onClick={() => {
+                  createVersion('manual save');
+                  setVersions(getVersions());
+                }}
+              >
+                <RotateCcw size={12} strokeWidth={1.6} />
+                <span>save snapshot</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
