@@ -424,7 +424,9 @@ export function Document() {
       }
       const anchor = selection.anchorNode;
       if (!anchor) return;
-      const blockEl = (anchor as Element).closest('.doc-block .blk-view');
+      const anchorEl = anchor.nodeType === Node.TEXT_NODE ? anchor.parentElement : (anchor as Element);
+      if (!anchorEl) return;
+      const blockEl = anchorEl.closest('.doc-block .blk-view');
       if (!blockEl) {
         setAnnotationMenu(null);
         return;
