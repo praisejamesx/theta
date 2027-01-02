@@ -4,17 +4,15 @@ import { Conversation } from './Conversation';
 import { Document } from './Document';
 import { ThetaLogo } from './ThetaLogo';
 import { GeoBackdrop } from './GeoBackdrop';
-import { PanelLeft, Settings, Undo2, Maximize2, Minimize2 } from 'lucide-react';
-import { useStoreActions, useActiveChat, useChats, useStore } from '../core/store';
+import { PanelLeft, Settings, Undo2 } from 'lucide-react';
+import { useStoreActions, useActiveChat, useChats } from '../core/store';
 import { shortUid, parseDocHash, docHash } from '../core/docId';
-import { CockpitPanel } from './editor/CockpitPanel';
 
 export default function AppShell() {
-  const { openSettings, undo, setActiveChat, toggleCockpit } = useStoreActions();
+  const { openSettings, undo, setActiveChat } = useStoreActions();
   const chat = useActiveChat();
   const chats = useChats();
   const [copied, setCopied] = useState(false);
-  const cockpitOpen = useStore((state) => state.ui.cockpitOpen);
 
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     try {
@@ -152,13 +150,6 @@ export default function AppShell() {
           <button className="icon-btn" onClick={undo} title="Undo last change">
             <Undo2 size={15} strokeWidth={1.75} />
           </button>
-          <button
-            className="icon-btn"
-            onClick={() => toggleCockpit()}
-            title={cockpitOpen ? 'Close cockpit' : 'Open cockpit'}
-          >
-            {cockpitOpen ? <Minimize2 size={14} strokeWidth={1.75} /> : <Maximize2 size={14} strokeWidth={1.75} />}
-          </button>
           <button className="icon-btn" onClick={openSettings} title="Settings">
             <Settings size={15} strokeWidth={1.75} />
           </button>
@@ -188,8 +179,6 @@ export default function AppShell() {
           />
         </aside>
       </div>
-
-      {cockpitOpen && <CockpitPanel isOpen={cockpitOpen} />}
     </div>
   );
 }

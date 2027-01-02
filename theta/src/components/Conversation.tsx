@@ -416,7 +416,6 @@ export function Conversation() {
       prompt: text,
       providerId: ui.provider,
       config: cfg,
-      steeringWeights: ui.steeringWeights,
       onOp: (ops) => attachAssistantOps(ops),
       onContent: (chunk) => appendAssistantContent(chunk),
       onThinking: (chunk) => {

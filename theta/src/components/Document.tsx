@@ -34,9 +34,10 @@ import {
   Table2,
 } from 'lucide-react';
 import { renderInline } from './editor/InlineText';
-import { AttentionRail } from './editor/AttentionRail';
 import { ChartBlock, ChartView, parseChart, switchChartType } from './editor/ChartView';
 import type { ChartType } from './editor/ChartView';
+import { VectorMarker } from './editor/VectorMarker';
+import { VectorAnnotationMenu } from './editor/VectorAnnotationMenu';
 import {
   EmbedView,
   ImageEditor,
@@ -322,6 +323,12 @@ export function Document() {
     content: string;
     url: string;
   } | null>(null);
+  const [annotationMenu, setAnnotationMenu] = useState<{
+    blockId: string;
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const editRef = useRef<HTMLTextAreaElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -396,10 +403,53 @@ export function Document() {
           setInsertMenuFor(null);
         }
       }
+      setAnnotationMenu((cur) => (cur ? null : cur));
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [typeMenuFor, insertMenuFor]);
+
+  // Open the annotation menu when text is selected in a block view.
+  // This is the primary way to attach a vector/intervention to a passage.
+  useEffect(() => {
+    const onUp = (e: MouseEvent) => {
+      if (!chat) return;
+      const t = e.target as Node;
+      if (t instanceof Element && t.closest('.vector-annotation-menu')) return;
+      const selection = window.getSelection();
+      const text = selection?.toString() ?? '';
+      if (!selection || selection.rangeCount === 0 || !text.trim()) {
+        setAnnotationMenu(null);
+        return;
+      }
+      const anchor = selection.anchorNode;
+      if (!anchor) return;
+      const blockEl = (anchor as Element).closest('.doc-block .blk-view');
+      if (!blockEl) {
+        setAnnotationMenu(null);
+        return;
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      const block = chat.blocks.find((b) => {
+        const el = document.querySelector(`[data-block-id="${b.id}"]`);
+        return el && el.contains(blockEl);
+      });
+      if (!block) {
+        setAnnotationMenu(null);
+        return;
+      }
+      setSel(null);
+      setVectorDraft(null);
+      setAnnotationMenu({
+        blockId: block.id,
+        text,
+        x: rect.left,
+        y: rect.bottom + 8,
+      });
+    };
+    document.addEventListener('mouseup', onUp);
+    return () => document.removeEventListener('mouseup', onUp);
+  }, [chat]);
 
   if (!chat) return null;
 
@@ -894,10 +944,17 @@ export function Document() {
     if (editingId === block.id) {
       setSel({ blockId: block.id, excerpt: text, x, y, y2, inEdit: true });
       setVectorDraft(null);
+      setAnnotationMenu(null);
       return;
     }
-    setSel({ blockId: block.id, excerpt: text, x, y, y2, inEdit: false });
+    setSel(null);
     setVectorDraft(null);
+    setAnnotationMenu({
+      blockId: block.id,
+      text,
+      x: rect.left,
+      y: rect.bottom + 8,
+    });
   };
 
   const captureEditSelection = (el: HTMLTextAreaElement, block: Block) => {
@@ -1226,6 +1283,7 @@ export function Document() {
 
           {chat.blocks.map((block) => {
             const type = normalizeBlockType(block.type);
+            const blockVectors = getVectorsForBlock(chat, block.id);
             const isEditing = editingId === block.id;
             const isSelected = ui.selectedBlockId === block.id;
             const slashActive = isEditing && slash?.blockId === block.id;
@@ -1240,11 +1298,12 @@ export function Document() {
                 data-block-id={block.id}
                 className={`doc-block ${isSelected ? 'is-selected' : ''} ${
                   isEditing ? 'is-editing' : ''
-                } type-${type}`}
+                } type-${type} ${blockVectors.length > 0 ? 'has-vectors' : ''}`}
                 onClick={(e) => {
                   const target = e.target as HTMLElement;
                   if (target.closest('[data-no-sel]')) return;
                   if (target.closest('.type-menu')) return;
+                  if (target.closest('.vector-marker')) return;
                   selectBlock(block.id);
                   if (type === 'divider' || isEditing) return;
                   if (window.getSelection()?.toString().trim()) return;
@@ -1283,6 +1342,10 @@ export function Document() {
                   renderBlockEditor(block, type)
                 ) : (
                   <div className="blk-view">{renderBlockView(block, type, listNumbers[block.id])}</div>
+                )}
+
+                {blockVectors.length > 0 && (
+                  <VectorMarker vectors={blockVectors} />
                 )}
 
                 {slashActive && slashItems.length > 0 && (
@@ -1327,10 +1390,16 @@ export function Document() {
             );
           })}
         </div>
-
-        {/* attention rail — left of the writing surface */}
-        <AttentionRail />
       </div>
+      {annotationMenu && (
+        <VectorAnnotationMenu
+          blockId={annotationMenu.blockId}
+          text={annotationMenu.text}
+          x={annotationMenu.x}
+          y={annotationMenu.y}
+          onClose={() => setAnnotationMenu(null)}
+        />
+      )}
       {/* Floating selection toolbar */}
       {sel && (
         <div

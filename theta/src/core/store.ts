@@ -11,7 +11,6 @@ import type {
   ChatId,
   VectorId,
   BlockType,
-  LockedSpan,
 } from './types';
 import {
   newBlock,
@@ -122,15 +121,6 @@ export interface AppState {
   ) => void;
   removeVector: (vectorId: VectorId) => void;
 
-  // cockpit / vector steering
-  setSteeringWeight: (type: VectorType, weight: number) => void;
-  setSteeringWeights: (weights: Partial<Record<VectorType, number>>) => void;
-  lockSpan: (blockId: BlockId, start: number, end: number, text: string) => void;
-  unlockSpan: (lockId: string) => void;
-  setAttentionScores: (scores: Record<string, number>) => void;
-  setGenerationPosition: (pos: number) => void;
-  toggleCockpit: () => void;
-
   // selection
   selectBlock: (blockId: BlockId | null) => void;
 
@@ -172,18 +162,6 @@ export const useStore = create<AppState>()(
         provider: 'anthropic',
         providers: {},
         legacyKeys: {},
-        steeringWeights: {
-          thought: 0,
-          objection: 0,
-          question: 0,
-          alternative: 0,
-          reference: 0,
-          preserve: 0,
-        },
-        lockedSpans: [],
-        attentionScores: {},
-        generationPosition: 0,
-        cockpitOpen: true,
       },
 
       createChat: (title = 'untitled') => {
@@ -447,81 +425,6 @@ export const useStore = create<AppState>()(
 
       removeVector: (vectorId) => {
         get().applyOp(removeVectorOp(vectorId));
-      },
-
-      // cockpit / vector steering
-      setSteeringWeight: (type: VectorType, weight: number) => {
-        set((state) => ({
-          ui: {
-            ...state.ui,
-            steeringWeights: { ...state.ui.steeringWeights, [type]: Math.max(0, Math.min(1, weight)) },
-          },
-        }));
-      },
-
-      setSteeringWeights: (weights: Partial<Record<VectorType, number>>) => {
-        set((state) => ({
-          ui: {
-            ...state.ui,
-            steeringWeights: { ...state.ui.steeringWeights, ...weights },
-          },
-        }));
-      },
-
-      lockSpan: (blockId: BlockId, start: number, end: number, text: string) => {
-        const { activeChatId, chats } = get();
-        if (!activeChatId) return;
-        const chat = chats.find((c) => c.id === activeChatId);
-        if (!chat) return;
-        const lockId = newId('lock');
-        const lock: LockedSpan = { id: lockId, blockId, start, end, text, createdAt: Date.now() };
-        const vector = newVector('preserve', blockId, `locked: ${text}`, undefined, text);
-        const ops = [setVectorOp(vector)];
-        const nextChat = applyOps(withMessages(chat), ops);
-        set({
-          chats: chats.map((c) => (c.id === activeChatId ? nextChat : c)),
-          ui: { ...get().ui, lockedSpans: [...get().ui.lockedSpans, lock] },
-        });
-        void get().save();
-      },
-
-      unlockSpan: (lockId: string) => {
-        const { activeChatId, chats } = get();
-        if (!activeChatId) return;
-        const chat = chats.find((c) => c.id === activeChatId);
-        if (!chat) return;
-        const lock = get().ui.lockedSpans.find((l) => l.id === lockId);
-        if (!lock) return;
-        const preserveVector = chat.vectors.find(
-          (v) => v.type === 'preserve' && v.targetBlockId === lock.blockId && v.excerpt === lock.text,
-        );
-        const ops: Op[] = [];
-        if (preserveVector) ops.push(removeVectorOp(preserveVector.id));
-        const nextChat = applyOps(withMessages(chat), ops);
-        set({
-          chats: chats.map((c) => (c.id === activeChatId ? nextChat : c)),
-          ui: {
-            ...get().ui,
-            lockedSpans: get().ui.lockedSpans.filter((l) => l.id !== lockId),
-          },
-        });
-        void get().save();
-      },
-
-      setAttentionScores: (scores: Record<string, number>) => {
-        set((state) => ({
-          ui: { ...state.ui, attentionScores: { ...state.ui.attentionScores, ...scores } },
-        }));
-      },
-
-      setGenerationPosition: (pos: number) => {
-        set((state) => ({
-          ui: { ...state.ui, generationPosition: Math.max(0, Math.min(1, pos)) },
-        }));
-      },
-
-      toggleCockpit: () => {
-        set((state) => ({ ui: { ...state.ui, cockpitOpen: !state.ui.cockpitOpen } }));
       },
 
       selectBlock: (blockId) => {
@@ -943,13 +846,6 @@ export const useStoreActions = () =>
     attachVector: state.attachVector,
     removeVector: state.removeVector,
     selectBlock: state.selectBlock,
-    setSteeringWeight: state.setSteeringWeight,
-    setSteeringWeights: state.setSteeringWeights,
-    lockSpan: state.lockSpan,
-    unlockSpan: state.unlockSpan,
-    setAttentionScores: state.setAttentionScores,
-    setGenerationPosition: state.setGenerationPosition,
-    toggleCockpit: state.toggleCockpit,
     addUserMessage: state.addUserMessage,
     beginAssistantMessage: state.beginAssistantMessage,
     appendAssistantContent: state.appendAssistantContent,

@@ -23,8 +23,6 @@ export interface AIContext {
   onThinking?: (text: string) => void;
   onComplete: () => void;
   onError: (err: string) => void;
-  /** active steering weights (0..1 per vector type) from the cockpit dial */
-  steeringWeights: Record<VectorType, number>;
 }
 
 const FENCE = '```';
@@ -62,7 +60,7 @@ function truncate(s: string, n: number): string {
 /* ------------------------------------------------------------------ */
 /* System prompt                                                       */
 /* ------------------------------------------------------------------ */
-function systemPrompt(chat: Chat, steeringWeights: Record<VectorType, number>): string {
+function systemPrompt(chat: Chat): string {
   const blocksText = chat.blocks
     .map((b, i) => `[${i + 1}] (${b.type}, id=${b.id}) ${b.text}`)
     .join('\n');
@@ -71,11 +69,6 @@ function systemPrompt(chat: Chat, steeringWeights: Record<VectorType, number>): 
       const block = chat.blocks.find((b) => b.id === v.targetBlockId);
       return `- [${v.type}] on block ${v.targetBlockId} "${truncate(block?.text ?? '', 80)}": ${v.content || '(no note)'}${v.excerpt ? ` · excerpt: "${v.excerpt}"` : ''}`;
     })
-    .join('\n');
-
-  const activeSteering = Object.entries(steeringWeights)
-    .filter(([, w]) => w > 0.05)
-    .map(([t, w]) => `- ${t}: ${Math.round(w * 100)}%`)
     .join('\n');
 
   return `You are theta, a writing and thinking partner inside a structured document. You speak plainly and concisely. You edit the document only through the theta-ops protocol below.
@@ -91,10 +84,6 @@ PRINCIPLES
 4. If a passage has a "question" vector, acknowledge uncertainty and offer to explore or find a source.
 5. If a passage has an "alternative" vector, develop it as a new block alongside the original; preserve the original.
 6. Keep chat replies short: what you changed and why. Do not restate the whole document or dump the ops in prose.
-
-ACTIVE STEERING (cockpit dial)
-The user has set the following steering weights. Bias your generation toward these dimensions:
-${activeSteering || '(none — neutral)'}
 
 EDITING — the theta-ops block
 When the document should change, end your reply with exactly one fenced block like this:
@@ -383,7 +372,7 @@ export class AIService {
       return;
     }
 
-    const system = systemPrompt(ctx.chat, ctx.steeringWeights);
+    const system = systemPrompt(ctx.chat);
     const turns = buildTurns(ctx.chat, ctx.prompt, ctx.selectedBlockId);
 
     // Streaming display buffer: hold back anything from the theta-ops fence onward.
